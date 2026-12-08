@@ -1,2 +1,0 @@
-
-	local searchBox = mk("Frame", {
