@@ -8,14 +8,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Join the replica parts
+      - name: Rebuild DeltaReplica.lua from the first part plus the tail parts
         run: |
-          if tail -n 2 DeltaReplica.lua | grep -q 'return R'; then
-            echo "already assembled"
-            exit 0
-          fi
-          cat DeltaReplica.lua src/r2.lua src/r3.lua > /tmp/rep.lua
-          cp /tmp/rep.lua DeltaReplica.lua
+          head -c 8836 DeltaReplica.lua > /tmp/p1.lua
+          cat /tmp/p1.lua src/r2.lua src/r3.lua > /tmp/out.lua
+          cp /tmp/out.lua DeltaReplica.lua
           wc -c DeltaReplica.lua
       - name: Commit
         run: |
