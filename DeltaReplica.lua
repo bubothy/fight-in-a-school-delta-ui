@@ -44,19 +44,19 @@ end
 
 -- Colours read from the reference image (not from the old palette).
 local PAL = {
-	win = rgb(21, 23, 27),
-	pill = rgb(11, 12, 14),
-	small = rgb(13, 14, 17),
-	btn = rgb(35, 38, 44),
+	win = rgb(26, 32, 38),
+	pill = rgb(20, 26, 32),
+	small = rgb(255, 255, 255),
+	btn = rgb(255, 255, 255),
 	btnDark = rgb(25, 27, 31),
-	blue = rgb(32, 124, 247),
+	blue = rgb(0, 113, 244),
 	text = rgb(231, 233, 237),
 	dim = rgb(150, 155, 163),
 	code = rgb(230, 232, 236),
 	num = rgb(112, 117, 124),
 	white = rgb(255, 255, 255),
 }
-local A = { win = 0.16, pill = 0.06, small = 0.3, btn = 0.12, btnDark = 0.1 }
+local A = { win = 0.12, pill = 0.1, small = 0.9, btn = 0.08, btnDark = 0.06 }
 
 local R = { Version = "2.748.1527", _tabs = {}, _logs = {}, _panel = nil, _collapsed = false }
 ENV.DeltaReplica = R
@@ -254,6 +254,8 @@ local homeBtn = mk("Frame", { Name = "HomeBtn", BackgroundColor3 = PAL.blue, Bor
 local homeIcon = glyph(homeBtn, "home", 26, PAL.white)
 local navPill = pill(top, 284, 60)
 navPill.Name = "NavPill"
+navPill.BackgroundColor3 = rgb(44, 51, 57)
+navPill.BackgroundTransparency = 0.12
 local navIcons = {}
 local navNames = { "terminal", "gamepad", "cloud", "gear" }
 local navPanels = { "console", "gamepad", "cloud", "gear" }
@@ -420,7 +422,7 @@ local function rebuild()
 		local tw = math.max(d(130), d(100 + #t.name * 8 + (active and 30 or 0)))
 		local f = mk("Frame", {
 			Name = "Tab" .. i, BackgroundColor3 = active and AC or PAL.btn,
-			BackgroundTransparency = active and 0 or 0.15,
+			BackgroundTransparency = active and 0 or 0.92,
 			Size = UDim2.fromOffset(tw, TABH), BorderSizePixel = 0, LayoutOrder = i, ClipsDescendants = true,
 		}, strip)
 		rnd(f, 999)
@@ -499,7 +501,7 @@ local function switchRow(title, sub, get, flip)
 	local r = mk("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 52) }, panel)
 	mk("TextLabel", { BackgroundTransparency = 1, Size = UDim2.new(1, -60, 0, 22), Font = FONT, Text = title, TextColor3 = PAL.text, TextSize = math.max(11, d(13)) }, r)
 	mk("TextLabel", { BackgroundTransparency = 1, Size = UDim2.new(1, -60, 0, 18), Position = UDim2.fromOffset(0, 22), Font = FONT, Text = sub, TextColor3 = PAL.dim, TextSize = math.max(10, d(11)) }, r)
-	local sw = mk("Frame", { Name = "Switch", BackgroundColor3 = PAL.btn, BackgroundTransparency = 0.05, Size = UDim2.fromOffset(48, 28), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), BorderSizePixel = 0 }, r)
+	local sw = mk("Frame", { Name = "Switch", BackgroundColor3 = PAL.btn, BackgroundTransparency = A.btn, Size = UDim2.fromOffset(48, 28), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), BorderSizePixel = 0 }, r)
 	rnd(sw, 14)
 	local kn = mk("Frame", { BackgroundColor3 = PAL.white, Size = UDim2.fromOffset(22, 22), BorderSizePixel = 0 }, sw)
 	rnd(kn, 11)
