@@ -24,6 +24,7 @@ end
 
 R._tabs = { { name = "New tab", text = "" } }
 R._active = 1
+R._conns = {}
 local function save()
 	local t = R._tabs[R._active]
 	if t then t.text = box.Text end
@@ -38,16 +39,17 @@ local function rebuild()
 	end
 	for i, t in ipairs(R._tabs) do
 		local active = i == R._active
-		local w = math.clamp(70 + #t.name * 7 + (active and 22 or 0), 100, 210)
+		local xw = TOUCH and 44 or 22
+		local tw = math.clamp(70 + #t.name * 7 + (active and xw or 0), 100, 210)
 		local f = mk("Frame", {
 			Name = "Tab" .. i, BackgroundColor3 = active and AC or C.surf, BackgroundTransparency = active and 0 or 0.1,
-			Size = UDim2.fromOffset(w, 34), BorderSizePixel = 0, LayoutOrder = i, ClipsDescendants = true,
+			Size = UDim2.fromOffset(tw, TBH), BorderSizePixel = 0, LayoutOrder = i, ClipsDescendants = true,
 		}, strip)
-		rnd(f, 17)
-		local ih = mk("Frame", { BackgroundTransparency = 1, Size = UDim2.fromOffset(24, 34) }, f)
+		rnd(f, TBH / 2)
+		local ih = mk("Frame", { BackgroundTransparency = 1, Size = UDim2.fromOffset(24, TBH) }, f)
 		glyph(ih, "file", 13, active and rgb(255, 255, 255) or C.dim)
 		mk("TextLabel", {
-			BackgroundTransparency = 1, Size = UDim2.new(1, -52, 1, 0), Position = UDim2.fromOffset(22, 0),
+			BackgroundTransparency = 1, Size = UDim2.new(1, -(26 + (active and xw or 0)), 1, 0), Position = UDim2.fromOffset(22, 0),
 			Font = FONT, Text = t.name, TextColor3 = active and rgb(255, 255, 255) or C.dim, TextSize = 13,
 			TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
 		}, f)
@@ -55,7 +57,7 @@ local function rebuild()
 			if touch(inp) then pcall(function() R._select(i) end) end
 		end)
 		if active then
-			local xb = mk("Frame", { Name = "CloseTab", BackgroundTransparency = 1, Size = UDim2.fromOffset(22, 22), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -6, 0.5, 0) }, f)
+			local xb = mk("Frame", { Name = "CloseTab", BackgroundTransparency = 1, Size = UDim2.fromOffset(xw, TBH), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -2, 0.5, 0) }, f)
 			glyph(xb, "x", 9, rgb(255, 255, 255))
 			xb.InputBegan:Connect(function(inp)
 				if touch(inp) then pcall(function() R._close(i) end) end
@@ -117,7 +119,7 @@ local function switchRow(title, sub, get, flip)
 	local r = mk("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 52) }, panel)
 	mk("TextLabel", { BackgroundTransparency = 1, Size = UDim2.new(1, -60, 0, 22), Font = FONT, Text = title, TextColor3 = C.text, TextSize = 13 }, r)
 	mk("TextLabel", { BackgroundTransparency = 1, Size = UDim2.new(1, -60, 0, 18), Position = UDim2.fromOffset(0, 22), Font = FONT, Text = sub, TextColor3 = C.dim, TextSize = 11 }, r)
-	local sw = mk("Frame", { BackgroundColor3 = C.surf, BackgroundTransparency = 0.05, Size = UDim2.fromOffset(46, 26), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), BorderSizePixel = 0 }, r)
+	local sw = mk("Frame", { Name = "Switch", BackgroundColor3 = C.surf, BackgroundTransparency = 0.05, Size = UDim2.fromOffset(46, 26), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), BorderSizePixel = 0 }, r)
 	rnd(sw, 13)
 	local kn = mk("Frame", { BackgroundColor3 = rgb(236, 239, 243), Size = UDim2.fromOffset(20, 20), BorderSizePixel = 0 }, sw)
 	rnd(kn, 10)
@@ -130,7 +132,6 @@ local function switchRow(title, sub, get, flip)
 	r.InputBegan:Connect(function(inp)
 		if touch(inp) then
 			pcall(flip)
-			rnd("", 1)
 			render()
 		end
 	end)
@@ -277,6 +278,7 @@ R._collapse = function(v)
 	rightPills.Visible = not hide
 	dim.Visible = not hide
 	fab.Visible = hide
+	pcall(function() if blur then blur.Enabled = not hide end end)
 end
 
 local function layout()
@@ -288,19 +290,21 @@ local function layout()
 	local y = math.floor((vp.Y - H) / 2 + 12)
 	win.Position = UDim2.fromOffset(x, y)
 	win.Size = UDim2.fromOffset(W, H)
-	addTab.Position = UDim2.new(1, -50, 0, 10)
-	strip.Size = UDim2.new(1, -62, 0, 38)
+	addTab.Position = UDim2.new(1, -(ADDS + 12), 0, 10)
+	strip.Size = UDim2.new(1, -(ADDS + 24), 0, TBH)
 	bottom.Position = UDim2.new(0, 12, 1, -52)
 	status.Position = UDim2.new(0, 14, 1, -74)
 	local rw = TOUCH and 44 or 40
 	rail.Size = UDim2.fromOffset(rw, 150)
 	rail.Position = UDim2.fromOffset(x + W + 8, y + 30)
-	top.Position = UDim2.fromOffset(math.floor((vp.X - 288) / 2), math.max(6, y - 64))
+	local topW = 44 + 8 + TH + 8 + NAVW
+	top.Size = UDim2.fromOffset(topW, TH)
+	top.Position = UDim2.fromOffset(math.floor((vp.X - topW) / 2), math.max(6, y - TH - 20))
 	closePill.Position = UDim2.fromOffset(0, 0)
 	homeBtn.Position = UDim2.fromOffset(52, 0)
-	navPill.Position = UDim2.fromOffset(104, 0)
+	navPill.Position = UDim2.fromOffset(52 + TH + 8, 0)
 	for i, k in ipairs(navPanels) do
-		navIcons[k].frame.Position = UDim2.fromOffset((i - 1) * 40 + 6, 2)
+		navIcons[k].frame.Position = UDim2.fromOffset(6 + (i - 1) * NAV, (TH - NAV) / 2)
 	end
 	leftPills.Position = UDim2.fromOffset(x, math.max(0, y - 32))
 	rightPills.Position = UDim2.fromOffset(x + W - 192, math.max(0, y - 32))
@@ -309,7 +313,7 @@ end
 
 layout()
 pcall(function()
-	table.insert(R._conns or {}, workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
+	table.insert(R._conns, workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
 		pcall(layout)
 	end))
 end)
@@ -334,7 +338,7 @@ rebuild()
 R._panel = nil
 R._scale = 1
 R._destroyed = false
-R._ui = { gui = gui, win = win, box = box, gutter = gutter, strip = strip, addTab = addTab, status = status, fab = fab, rail = rail }
+R._ui = { gui = gui, win = win, box = box, gutter = gutter, strip = strip, addTab = addTab, status = status, fab = fab, rail = rail, home = homeBtn, nav = navIcons }
 
 pcall(function()
 	task.spawn(function()
@@ -375,11 +379,15 @@ local keyConn = UIS.InputBegan:Connect(function(inp, busy)
 		pcall(function() R._collapse(not R._collapsed) end)
 	end
 end)
+table.insert(R._conns, keyConn)
 
 function R:Destroy()
 	if self._destroyed then return end
 	self._destroyed = true
-	pcall(function() keyConn:Disconnect() end)
+	for _, c in ipairs(self._conns) do
+		pcall(function() c:Disconnect() end)
+	end
+	self._conns = {}
 	pcall(function() gui:Destroy() end)
 	pcall(function() if blur then blur:Destroy() end end)
 	if ENV.DeltaReplica == self then ENV.DeltaReplica = nil end
