@@ -26,8 +26,7 @@ end
 if not parent and LP then
 	pcall(function() parent = LP:WaitForChild("PlayerGui", 5) end)
 end
-local gui = mk("ScreenGui", { Name = NAME, ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 1000000, ZIndexBehavior = Enum.ZIndexBehavior.Sibling }, gui)
-gui = mk("ScreenGui", { Name = NAME, ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 1000000, ZIndexBehavior = Enum.ZIndexBehavior.Sibling })
+local gui = mk("ScreenGui", { Name = NAME, ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 1000000, ZIndexBehavior = Enum.ZIndexBehavior.Sibling })
 pcall(function() gui.Parent = parent end)
 R._gui = gui
 
@@ -50,7 +49,7 @@ pcall(function()
 	})
 end)
 
-local top = mk("Frame", { Name = "TopRow", BackgroundTransparency = 1, Size = UDim2.fromOffset(460, 44), ZIndex = 8 }, stage)
+local top = mk("Frame", { Name = "TopRow", BackgroundTransparency = 1, Size = UDim2.fromOffset(288, 44), ZIndex = 8 }, stage)
 local closePill = pill(top, 44, 44, 0.06)
 closePill.Name = "ClosePill"
 local closeBtn = mk("Frame", { Name = "CloseUi", BackgroundTransparency = 1, Size = UDim2.fromOffset(44, 44) }, closePill)
@@ -64,13 +63,13 @@ local navIcons = {}
 local navNames = { "terminal", "gamepad", "cloud", "gear" }
 local navPanels = { "console", "gamepad", "cloud", "gear" }
 for i = 1, 4 do
-	local btn = iconBtn(navPill, TOUCH and 44 or 40, "Nav_" .. navPanels[i], navNames[i], function()
+	local btn = iconBtn(navPill, TOUCH and 40 or 36, "Nav_" .. navPanels[i], navNames[i], function()
 		pcall(function() R._showPanel(navPanels[i]) end)
 	end)
 	navIcons[navPanels[i]] = btn
 end
 
-local leftPills = mk("Frame", { Name = "LeftPills", BackgroundTransparency = 1, Size = UDim2.fromOffset(220, 26), ZIndex = 8 }, stage)
+local leftPills = mk("Frame", { Name = "LeftPills", BackgroundTransparency = 1, Size = UDim2.fromOffset(214, 26), ZIndex = 8 }, stage)
 local leftPill = pill(leftPills, 108, 26, 0.25)
 local wifiIcon = mk("Frame", { BackgroundTransparency = 1, Size = UDim2.fromOffset(22, 26) }, leftPill)
 glyph(wifiIcon, "wifi", 12, C.dim)
@@ -81,7 +80,7 @@ local boltIcon = mk("Frame", { BackgroundTransparency = 1, Size = UDim2.fromOffs
 glyph(boltIcon, "bolt", 12, C.dim)
 local fpsLabel = mk("TextLabel", { BackgroundTransparency = 1, Size = UDim2.new(1, -30, 1, 0), Position = UDim2.fromOffset(24, 0), Font = FONT, Text = "-- FPS", TextColor3 = C.dim, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left }, fpsPill)
 
-local rightPills = mk("Frame", { Name = "RightPills", BackgroundTransparency = 1, Size = UDim2.fromOffset(200, 26), ZIndex = 8 }, stage)
+local rightPills = mk("Frame", { Name = "RightPills", BackgroundTransparency = 1, Size = UDim2.fromOffset(192, 26), ZIndex = 8 }, stage)
 local keyless = pill(rightPills, 92, 26, 0.25)
 keyless.Name = "Keyless"
 local keyIcon = mk("Frame", { BackgroundTransparency = 1, Size = UDim2.fromOffset(22, 26) }, keyless)
@@ -97,7 +96,7 @@ local win = mk("Frame", { Name = "Window", BackgroundColor3 = C.card, Background
 rnd(win, 18)
 R._win = win
 
-local strip = mk("Frame", { Name = "Tabs", BackgroundTransparency = 1, Size = UDim2.new(1, -24, 0, 38), Position = UDim2.fromOffset(12, 10), ClipsDescendants = true, ZIndex = 6 }, win)
+local strip = mk("Frame", { Name = "Tabs", BackgroundTransparency = 1, Size = UDim2.new(1, -62, 0, 38), Position = UDim2.fromOffset(12, 10), ClipsDescendants = true, ZIndex = 6 }, win)
 mk("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 6) }, strip)
 
 local addTab = mk("Frame", { Name = "AddTab", BackgroundColor3 = C.pill, BackgroundTransparency = 0.05, Size = UDim2.fromOffset(38, 38), BorderSizePixel = 0, ZIndex = 7 }, win)
@@ -110,7 +109,7 @@ local body = mk("Frame", { Name = "Body", BackgroundTransparency = 1, Size = UDi
 local gutter = mk("TextLabel", { Name = "Gutter", BackgroundTransparency = 1, Size = UDim2.fromOffset(GUT, 0), Position = UDim2.fromOffset(4, 0), AutomaticSize = Enum.AutomaticSize.Y, Font = MONO, Text = "1", TextColor3 = C.line, TextSize = 14, TextXAlignment = Enum.TextXAlignment.Right, TextYAlignment = Enum.TextYAlignment.Top }, body)
 local box = mk("TextBox", { Name = "Editor", BackgroundTransparency = 1, ClearTextOnFocus = false, MultiLine = true, TextWrapped = false, Font = MONO, TextSize = 14, TextColor3 = C.text, Text = "", PlaceholderText = "-- Write Lua here", PlaceholderColor3 = C.line, TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, Size = UDim2.new(1, -(GUT + 14), 0, 40), Position = UDim2.fromOffset(GUT + 8, 0), ZIndex = 6 }, body)
 
-local status = mk("TextLabel", { Name = "Status", BackgroundTransparency = 1, Size = UDim2.new(1, -24, 0, 18), Position = UDim2.fromOffset(14, 0), Font = FONT, Text = "Ready.", TextColor3 = C.dim, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 6 }, win)
+local status = mk("TextLabel", { Name = "Status", BackgroundTransparency = 1, Size = UDim2.new(1, -24, 0, 18), Position = UDim2.new(0, 14, 1, -74), Font = FONT, Text = "Ready.", TextColor3 = C.dim, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 6 }, win)
 
 local bottom = mk("Frame", { Name = "Bottom", BackgroundTransparency = 1, Size = UDim2.new(1, -24, 0, 44), Position = UDim2.new(0, 12, 1, -52), ZIndex = 6 }, win)
 local runBtn = bottomBtn(bottom, TOUCH and 118 or 104, "Execute", "play", function() R._run(box.Text, "Execute") end)
@@ -123,12 +122,12 @@ local clipRun = bottomBtn(bottom, TOUCH and 158 or 148, "Execute clipboard", "do
 clipRun.AnchorPoint = Vector2.new(1, 0)
 clipRun.Position = UDim2.new(1, 0, 0, 0)
 
-local rail = mk("Frame", { Name = "Rail", BackgroundColor3 = C.pill, BackgroundTransparency = 0.06, Size = UDim2.fromOffset(40, 160), BorderSizePixel = 0, ZIndex = 7 }, stage)
+local rail = mk("Frame", { Name = "Rail", BackgroundColor3 = C.pill, BackgroundTransparency = 0.06, Size = UDim2.fromOffset(40, 150), BorderSizePixel = 0, ZIndex = 7 }, stage)
 rnd(rail, 14)
 local railAdd = iconBtn(rail, 40, "RailAdd", "docplus", function() R._addTab() end)
 railAdd.frame.Position = UDim2.fromOffset(0, 0)
 local railChev = iconBtn(rail, 40, "RailChevron", "chevron", function() R._collapse(true) end)
-railChev.frame.Position = UDim2.new(0, 0, 0.5, -20)
+railChev.frame.Position = UDim2.fromOffset(0, 62)
 
 local fab = mk("Frame", { Name = "Fab", BackgroundColor3 = C.accent, Size = UDim2.fromOffset(52, 52), BorderSizePixel = 0, Visible = false, ZIndex = 9 }, stage)
 rnd(fab, 26)
