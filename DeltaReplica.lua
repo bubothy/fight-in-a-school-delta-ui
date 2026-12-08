@@ -408,7 +408,7 @@ local function save()
 end
 local function st(msg, bad)
 	status.Text = tostring(msg)
-	status.TextColor3 = bad and PAL.btn and rgb(240, 82, 82) or PAL.dim
+	status.TextColor3 = bad and rgb(240, 82, 82) or PAL.dim
 end
 local function rebuild()
 	for _, c in ipairs(strip:GetChildren()) do
@@ -417,14 +417,14 @@ local function rebuild()
 	for i, t in ipairs(R._tabs) do
 		local active = i == R._active
 		local xw = math.max(d(22), 22)
-		local tw = math.max(d(120), d(70 + #t.name * 7 + (active and 30 or 0)))
+		local tw = math.max(d(130), d(100 + #t.name * 8 + (active and 30 or 0)))
 		local f = mk("Frame", {
 			Name = "Tab" .. i, BackgroundColor3 = active and AC or PAL.btn,
 			BackgroundTransparency = active and 0 or 0.15,
 			Size = UDim2.fromOffset(tw, TABH), BorderSizePixel = 0, LayoutOrder = i, ClipsDescendants = true,
 		}, strip)
 		rnd(f, 999)
-		local ih = mk("Frame", { BackgroundTransparency = 1, Size = UDim2.fromOffset(d(26), TABH) }, f)
+		local ih = mk("Frame", { BackgroundTransparency = 1, Size = UDim2.fromOffset(d(28), TABH) }, f)
 		glyph(ih, "file", 18, active and PAL.white or PAL.dim)
 		mk("TextLabel", {
 			BackgroundTransparency = 1, Size = UDim2.new(1, -(d(30) + (active and xw or 0)), 1, 0),
@@ -790,9 +790,9 @@ local function doLayout()
 	bottom.Size = UDim2.fromOffset(ww - d(26), bottomH)
 	fitBtn(execBtn, m.btn[1], m.bh)
 	fitBtn(clearBtn, m.btn[2], m.bh)
-	clearBtn.Position = UDim2.fromOffset(m.btn[1] + d(8), 0)
+	clearBtn.Position = UDim2.fromOffset(m.btn[1] + d(13), 0)
 	fitBtn(pasteBtn, m.btn[3], m.bh)
-	pasteBtn.Position = UDim2.fromOffset(m.btn[1] + m.btn[2] + d(16), 0)
+	pasteBtn.Position = UDim2.fromOffset(m.btn[1] + m.btn[2] + d(26), 0)
 	fitBtn(clipBtn, m.clipW, m.bh)
 	if m.twoRows then
 		clipBtn.Position = UDim2.fromOffset(0, m.bh + d(6))
