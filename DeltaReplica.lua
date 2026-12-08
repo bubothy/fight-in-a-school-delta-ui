@@ -306,21 +306,27 @@ pcall(function()
 	})
 end)
 
-local top = mk("Frame", { Name = "TopRow", BackgroundTransparency = 1, Size = UDim2.fromOffset(288, 44), ZIndex = 8 }, stage)
-local closePill = pill(top, 44, 44, 0.06)
+local TH = TOUCH and 48 or 44
+local NAV = TOUCH and 44 or 36
+local TBH = TOUCH and 44 or 34
+local ADDS = TOUCH and 44 or 38
+local NAVW = NAV * 4 + 12
+
+local top = mk("Frame", { Name = "TopRow", BackgroundTransparency = 1, Size = UDim2.fromOffset(44 + 8 + TH + 8 + NAVW, TH), ZIndex = 8 }, stage)
+local closePill = pill(top, TH, TH, 0.06)
 closePill.Name = "ClosePill"
-local closeBtn = mk("Frame", { Name = "CloseUi", BackgroundTransparency = 1, Size = UDim2.fromOffset(44, 44) }, closePill)
+local closeBtn = mk("Frame", { Name = "CloseUi", BackgroundTransparency = 1, Size = UDim2.fromOffset(TH, TH) }, closePill)
 glyph(closeBtn, "x", 16, C.text)
-local homeBtn = mk("Frame", { Name = "HomeBtn", BackgroundColor3 = C.accent, Size = UDim2.fromOffset(44, 44), BorderSizePixel = 0 }, top)
-rnd(homeBtn, 22)
+local homeBtn = mk("Frame", { Name = "HomeBtn", BackgroundColor3 = C.accent, Size = UDim2.fromOffset(TH, TH), BorderSizePixel = 0 }, top)
+rnd(homeBtn, TH / 2)
 glyph(homeBtn, "home", 20, rgb(255, 255, 255))
-local navPill = pill(top, 184, 44, 0.06)
+local navPill = pill(top, NAVW, TH, 0.06)
 navPill.Name = "NavPill"
 local navIcons = {}
 local navNames = { "terminal", "gamepad", "cloud", "gear" }
 local navPanels = { "console", "gamepad", "cloud", "gear" }
 for i = 1, 4 do
-	local btn = iconBtn(navPill, TOUCH and 40 or 36, "Nav_" .. navPanels[i], navNames[i], function()
+	local btn = iconBtn(navPill, NAV, "Nav_" .. navPanels[i], navNames[i], function()
 		pcall(function() R._showPanel(navPanels[i]) end)
 	end)
 	navIcons[navPanels[i]] = btn
@@ -353,15 +359,16 @@ local win = mk("Frame", { Name = "Window", BackgroundColor3 = C.card, Background
 rnd(win, 18)
 R._win = win
 
-local strip = mk("Frame", { Name = "Tabs", BackgroundTransparency = 1, Size = UDim2.new(1, -62, 0, 38), Position = UDim2.fromOffset(12, 10), ClipsDescendants = true, ZIndex = 6 }, win)
+local strip = mk("ScrollingFrame", { Name = "Tabs", BackgroundTransparency = 1, Size = UDim2.new(1, -72, 0, TBH), Position = UDim2.fromOffset(12, 10), CanvasSize = UDim2.new(0, 0, 0, 0), AutomaticCanvasSize = Enum.AutomaticSize.X, ScrollingDirection = Enum.ScrollingDirection.X, ScrollBarThickness = 0, ClipsDescendants = true, ZIndex = 6 }, win)
 mk("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 6) }, strip)
 
-local addTab = mk("Frame", { Name = "AddTab", BackgroundColor3 = C.pill, BackgroundTransparency = 0.05, Size = UDim2.fromOffset(38, 38), BorderSizePixel = 0, ZIndex = 7 }, win)
-rnd(addTab, 19)
+local addTab = mk("Frame", { Name = "AddTab", BackgroundColor3 = C.pill, BackgroundTransparency = 0.05, Size = UDim2.fromOffset(ADDS, ADDS), BorderSizePixel = 0, ZIndex = 7 }, win)
+rnd(addTab, ADDS / 2)
 glyph(addTab, "docplus", 16, C.dim)
 
 local GUT = 46
-local code = mk("ScrollingFrame", { Name = "Code", BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, -24, 1, -110), Position = UDim2.fromOffset(12, 56), ScrollBarThickness = 3, ScrollBarImageColor3 = C.line, CanvasSize = UDim2.new(0, 0, 0, 0), AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollingDirection = Enum.ScrollingDirection.Y, ClipsDescendants = true, ZIndex = 5 }, win)
+local codeY = 10 + TBH + 8
+local code = mk("ScrollingFrame", { Name = "Code", BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, -24, 1, -(codeY + 62)), Position = UDim2.fromOffset(12, codeY), ScrollBarThickness = 3, ScrollBarImageColor3 = C.line, CanvasSize = UDim2.new(0, 0, 0, 0), AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollingDirection = Enum.ScrollingDirection.Y, ClipsDescendants = true, ZIndex = 5 }, win)
 local body = mk("Frame", { Name = "Body", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y }, code)
 local gutter = mk("TextLabel", { Name = "Gutter", BackgroundTransparency = 1, Size = UDim2.fromOffset(GUT, 0), Position = UDim2.fromOffset(4, 0), AutomaticSize = Enum.AutomaticSize.Y, Font = MONO, Text = "1", TextColor3 = C.line, TextSize = 14, TextXAlignment = Enum.TextXAlignment.Right, TextYAlignment = Enum.TextYAlignment.Top }, body)
 local box = mk("TextBox", { Name = "Editor", BackgroundTransparency = 1, ClearTextOnFocus = false, MultiLine = true, TextWrapped = false, Font = MONO, TextSize = 14, TextColor3 = C.text, Text = "", PlaceholderText = "-- Write Lua here", PlaceholderColor3 = C.line, TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, Size = UDim2.new(1, -(GUT + 14), 0, 40), Position = UDim2.fromOffset(GUT + 8, 0), ZIndex = 6 }, body)
@@ -390,7 +397,7 @@ local fab = mk("Frame", { Name = "Fab", BackgroundColor3 = C.accent, Size = UDim
 rnd(fab, 26)
 glyph(fab, "delta", 26, rgb(255, 255, 255))
 
-local panel = mk("ScrollingFrame", { Name = "Panel", BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, -24, 1, -110), Position = UDim2.fromOffset(12, 56), CanvasSize = UDim2.new(0, 0, 0, 0), AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollBarThickness = 3, ScrollBarImageColor3 = C.line, Visible = false, ZIndex = 5 }, win)
+local panel = mk("ScrollingFrame", { Name = "Panel", BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, -24, 1, -(codeY + 62)), Position = UDim2.fromOffset(12, codeY), CanvasSize = UDim2.new(0, 0, 0, 0), AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollBarThickness = 3, ScrollBarImageColor3 = C.line, Visible = false, ZIndex = 5 }, win)
 mk("UIListLayout", { Padding = UDim.new(0, 8) }, panel)
 
 local AC = C.accent
@@ -418,6 +425,7 @@ end
 
 R._tabs = { { name = "New tab", text = "" } }
 R._active = 1
+R._conns = {}
 local function save()
 	local t = R._tabs[R._active]
 	if t then t.text = box.Text end
@@ -432,16 +440,17 @@ local function rebuild()
 	end
 	for i, t in ipairs(R._tabs) do
 		local active = i == R._active
-		local w = math.clamp(70 + #t.name * 7 + (active and 22 or 0), 100, 210)
+		local xw = TOUCH and 44 or 22
+		local tw = math.clamp(70 + #t.name * 7 + (active and xw or 0), 100, 210)
 		local f = mk("Frame", {
 			Name = "Tab" .. i, BackgroundColor3 = active and AC or C.surf, BackgroundTransparency = active and 0 or 0.1,
-			Size = UDim2.fromOffset(w, 34), BorderSizePixel = 0, LayoutOrder = i, ClipsDescendants = true,
+			Size = UDim2.fromOffset(tw, TBH), BorderSizePixel = 0, LayoutOrder = i, ClipsDescendants = true,
 		}, strip)
-		rnd(f, 17)
-		local ih = mk("Frame", { BackgroundTransparency = 1, Size = UDim2.fromOffset(24, 34) }, f)
+		rnd(f, TBH / 2)
+		local ih = mk("Frame", { BackgroundTransparency = 1, Size = UDim2.fromOffset(24, TBH) }, f)
 		glyph(ih, "file", 13, active and rgb(255, 255, 255) or C.dim)
 		mk("TextLabel", {
-			BackgroundTransparency = 1, Size = UDim2.new(1, -52, 1, 0), Position = UDim2.fromOffset(22, 0),
+			BackgroundTransparency = 1, Size = UDim2.new(1, -(26 + (active and xw or 0)), 1, 0), Position = UDim2.fromOffset(22, 0),
 			Font = FONT, Text = t.name, TextColor3 = active and rgb(255, 255, 255) or C.dim, TextSize = 13,
 			TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
 		}, f)
@@ -449,7 +458,7 @@ local function rebuild()
 			if touch(inp) then pcall(function() R._select(i) end) end
 		end)
 		if active then
-			local xb = mk("Frame", { Name = "CloseTab", BackgroundTransparency = 1, Size = UDim2.fromOffset(22, 22), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -6, 0.5, 0) }, f)
+			local xb = mk("Frame", { Name = "CloseTab", BackgroundTransparency = 1, Size = UDim2.fromOffset(xw, TBH), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -2, 0.5, 0) }, f)
 			glyph(xb, "x", 9, rgb(255, 255, 255))
 			xb.InputBegan:Connect(function(inp)
 				if touch(inp) then pcall(function() R._close(i) end) end
@@ -511,7 +520,7 @@ local function switchRow(title, sub, get, flip)
 	local r = mk("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 52) }, panel)
 	mk("TextLabel", { BackgroundTransparency = 1, Size = UDim2.new(1, -60, 0, 22), Font = FONT, Text = title, TextColor3 = C.text, TextSize = 13 }, r)
 	mk("TextLabel", { BackgroundTransparency = 1, Size = UDim2.new(1, -60, 0, 18), Position = UDim2.fromOffset(0, 22), Font = FONT, Text = sub, TextColor3 = C.dim, TextSize = 11 }, r)
-	local sw = mk("Frame", { BackgroundColor3 = C.surf, BackgroundTransparency = 0.05, Size = UDim2.fromOffset(46, 26), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), BorderSizePixel = 0 }, r)
+	local sw = mk("Frame", { Name = "Switch", BackgroundColor3 = C.surf, BackgroundTransparency = 0.05, Size = UDim2.fromOffset(46, 26), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), BorderSizePixel = 0 }, r)
 	rnd(sw, 13)
 	local kn = mk("Frame", { BackgroundColor3 = rgb(236, 239, 243), Size = UDim2.fromOffset(20, 20), BorderSizePixel = 0 }, sw)
 	rnd(kn, 10)
@@ -524,7 +533,6 @@ local function switchRow(title, sub, get, flip)
 	r.InputBegan:Connect(function(inp)
 		if touch(inp) then
 			pcall(flip)
-			rnd("", 1)
 			render()
 		end
 	end)
@@ -671,6 +679,7 @@ R._collapse = function(v)
 	rightPills.Visible = not hide
 	dim.Visible = not hide
 	fab.Visible = hide
+	pcall(function() if blur then blur.Enabled = not hide end end)
 end
 
 local function layout()
@@ -682,19 +691,21 @@ local function layout()
 	local y = math.floor((vp.Y - H) / 2 + 12)
 	win.Position = UDim2.fromOffset(x, y)
 	win.Size = UDim2.fromOffset(W, H)
-	addTab.Position = UDim2.new(1, -50, 0, 10)
-	strip.Size = UDim2.new(1, -62, 0, 38)
+	addTab.Position = UDim2.new(1, -(ADDS + 12), 0, 10)
+	strip.Size = UDim2.new(1, -(ADDS + 24), 0, TBH)
 	bottom.Position = UDim2.new(0, 12, 1, -52)
 	status.Position = UDim2.new(0, 14, 1, -74)
 	local rw = TOUCH and 44 or 40
 	rail.Size = UDim2.fromOffset(rw, 150)
 	rail.Position = UDim2.fromOffset(x + W + 8, y + 30)
-	top.Position = UDim2.fromOffset(math.floor((vp.X - 288) / 2), math.max(6, y - 64))
+	local topW = 44 + 8 + TH + 8 + NAVW
+	top.Size = UDim2.fromOffset(topW, TH)
+	top.Position = UDim2.fromOffset(math.floor((vp.X - topW) / 2), math.max(6, y - TH - 20))
 	closePill.Position = UDim2.fromOffset(0, 0)
 	homeBtn.Position = UDim2.fromOffset(52, 0)
-	navPill.Position = UDim2.fromOffset(104, 0)
+	navPill.Position = UDim2.fromOffset(52 + TH + 8, 0)
 	for i, k in ipairs(navPanels) do
-		navIcons[k].frame.Position = UDim2.fromOffset((i - 1) * 40 + 6, 2)
+		navIcons[k].frame.Position = UDim2.fromOffset(6 + (i - 1) * NAV, (TH - NAV) / 2)
 	end
 	leftPills.Position = UDim2.fromOffset(x, math.max(0, y - 32))
 	rightPills.Position = UDim2.fromOffset(x + W - 192, math.max(0, y - 32))
@@ -703,7 +714,7 @@ end
 
 layout()
 pcall(function()
-	table.insert(R._conns or {}, workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
+	table.insert(R._conns, workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
 		pcall(layout)
 	end))
 end)
@@ -728,7 +739,7 @@ rebuild()
 R._panel = nil
 R._scale = 1
 R._destroyed = false
-R._ui = { gui = gui, win = win, box = box, gutter = gutter, strip = strip, addTab = addTab, status = status, fab = fab, rail = rail }
+R._ui = { gui = gui, win = win, box = box, gutter = gutter, strip = strip, addTab = addTab, status = status, fab = fab, rail = rail, home = homeBtn, nav = navIcons }
 
 pcall(function()
 	task.spawn(function()
@@ -769,11 +780,15 @@ local keyConn = UIS.InputBegan:Connect(function(inp, busy)
 		pcall(function() R._collapse(not R._collapsed) end)
 	end
 end)
+table.insert(R._conns, keyConn)
 
 function R:Destroy()
 	if self._destroyed then return end
 	self._destroyed = true
-	pcall(function() keyConn:Disconnect() end)
+	for _, c in ipairs(self._conns) do
+		pcall(function() c:Disconnect() end)
+	end
+	self._conns = {}
 	pcall(function() gui:Destroy() end)
 	pcall(function() if blur then blur:Destroy() end end)
 	if ENV.DeltaReplica == self then ENV.DeltaReplica = nil end
