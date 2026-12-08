@@ -461,3 +461,36 @@ local function buildShell(win, options)
 		Size = UDim2.new(1, 0, 0, 60),
 		Position = UDim2.fromOffset(0, 0),
 	}, root)
+
+	local function beginDrag(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1
+			or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			dragOffset = Vector2.new(holder.AbsolutePosition.X - input.Position.X, holder.AbsolutePosition.Y - input.Position.Y)
+		end
+	end
+	topbar.InputBegan:Connect(beginDrag)
+	title.InputBegan:Connect(beginDrag)
+
+	table.insert(win._conns, UIS.InputChanged:Connect(function(input)
+		if not dragging then
+			return
+		end
+		if input.UserInputType == Enum.UserInputType.MouseMovement
+			or input.UserInputType == Enum.UserInputType.Touch then
+			moveTo(input.Position.X + dragOffset.X, input.Position.Y + dragOffset.Y)
+		end
+	end))
+	table.insert(win._conns, UIS.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1
+			or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = false
+		end
+	end))
+
+	local searchH = TOUCH and 44 or 38
+	local tabH = TOUCH and 44 or 34
+	local footerH = TOUCH and 44 or 40
+	local tabY = 64 + searchH + 6
+	local contentY = tabY + tabH + 8
+	win._tabH = tabH
