@@ -119,22 +119,25 @@ local function switchRow(title, sub, get, flip)
 	local r = mk("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 52) }, panel)
 	mk("TextLabel", { BackgroundTransparency = 1, Size = UDim2.new(1, -60, 0, 22), Font = FONT, Text = title, TextColor3 = C.text, TextSize = 13 }, r)
 	mk("TextLabel", { BackgroundTransparency = 1, Size = UDim2.new(1, -60, 0, 18), Position = UDim2.fromOffset(0, 22), Font = FONT, Text = sub, TextColor3 = C.dim, TextSize = 11 }, r)
-	local sw = mk("Frame", { Name = "Switch", BackgroundColor3 = C.surf, BackgroundTransparency = 0.05, Size = UDim2.fromOffset(46, 26), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), BorderSizePixel = 0 }, r)
-	rnd(sw, 13)
-	local kn = mk("Frame", { BackgroundColor3 = rgb(236, 239, 243), Size = UDim2.fromOffset(20, 20), BorderSizePixel = 0 }, sw)
-	rnd(kn, 10)
+	local sw = mk("Frame", { Name = "Switch", BackgroundColor3 = C.surf, BackgroundTransparency = 0.05, Size = UDim2.fromOffset(48, 28), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), BorderSizePixel = 0 }, r)
+	rnd(sw, 14)
+	local kn = mk("Frame", { BackgroundColor3 = rgb(236, 239, 243), Size = UDim2.fromOffset(22, 22), BorderSizePixel = 0 }, sw)
+	rnd(kn, 11)
 	local function render()
 		local on = get()
 		sw.BackgroundColor3 = on and AC or C.surf
 		kn.Position = UDim2.fromOffset(on and 23 or 3, 3)
 	end
 	render()
-	r.InputBegan:Connect(function(inp)
+	local function hit(inp)
 		if touch(inp) then
 			pcall(flip)
 			render()
 		end
-	end)
+	end
+	r.InputBegan:Connect(hit)
+	sw.InputBegan:Connect(hit)
+	kn.InputBegan:Connect(hit)
 end
 
 local BUILDERS = {}
@@ -292,6 +295,8 @@ local function layout()
 	win.Size = UDim2.fromOffset(W, H)
 	addTab.Position = UDim2.new(1, -(ADDS + 12), 0, 10)
 	strip.Size = UDim2.new(1, -(ADDS + 24), 0, TBH)
+	code.Size = UDim2.new(1, -24, 1, -(codeY + 82))
+	panel.Size = UDim2.new(1, -24, 1, -(codeY + 82))
 	bottom.Position = UDim2.new(0, 12, 1, -52)
 	status.Position = UDim2.new(0, 14, 1, -74)
 	local rw = TOUCH and 44 or 40
