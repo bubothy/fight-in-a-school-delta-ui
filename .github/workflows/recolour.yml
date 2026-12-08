@@ -1,0 +1,42 @@
+name: recolour-replica
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply measured colours
+        run: |
+          python3 - <<'PY'
+          p = 'DeltaReplica.lua'
+          s = open(p).read()
+          pairs = [
+              ('win = rgb(21, 23, 27),', 'win = rgb(26, 32, 38),'),
+              ('pill = rgb(11, 12, 14),', 'pill = rgb(20, 26, 32),'),
+              ('small = rgb(13, 14, 17),', 'small = rgb(255, 255, 255),'),
+              ('btn = rgb(35, 38, 44),', 'btn = rgb(255, 255, 255),'),
+              ('blue = rgb(32, 124, 247),', 'blue = rgb(0, 113, 244),'),
+              ('local A = { win = 0.16, pill = 0.06, small = 0.3, btn = 0.12, btnDark = 0.1 }',
+               'local A = { win = 0.12, pill = 0.1, small = 0.9, btn = 0.08, btnDark = 0.06 }'),
+              ('navPill.Name = "NavPill"',
+               'navPill.Name = "NavPill"\nnavPill.BackgroundColor3 = rgb(44, 51, 57)\nnavPill.BackgroundTransparency = 0.12'),
+              ('BackgroundTransparency = active and 0 or 0.15,', 'BackgroundTransparency = active and 0 or 0.92,'),
+              ('BackgroundColor3 = PAL.btn, BackgroundTransparency = 0.05,',
+               'BackgroundColor3 = PAL.btn, BackgroundTransparency = A.btn,'),
+          ]
+          for a, b in pairs:
+              assert s.count(a) == 1, (a, s.count(a))
+              s = s.replace(a, b)
+          open(p, 'w').write(s)
+          print('patched', len(s), 'bytes')
+          PY
+      - name: Commit
+        run: |
+          git config user.name "bubothy"
+          git config user.email "bourdroblox@gmail.com"
+          git add DeltaReplica.lua
+          git commit -m "style: use the measured colours and overlay alphas"
+          git push
