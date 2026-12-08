@@ -681,67 +681,98 @@ end
 local function doLayout()
 	local cam = workspace.CurrentCamera
 	local vp = cam and cam.ViewportSize or Vector2.new(DW, DH)
+	local compact = vp.X < 760
 	SC = math.min(vp.X / DW, vp.Y / DH) * (R._scale or 1)
 	if SC <= 0 then SC = 1 end
 	OFFX = math.floor((vp.X - DW * SC) / 2)
 	OFFY = math.floor((vp.Y - DH * SC) / 2)
 
-	local wx, wy = OFFX + d(90), OFFY + d(160)
-	local ww, wh = d(1030), d(415)
-	local rx, rw = wx + ww + d(8), d(70)
+	local m
+	if compact then
+		local pad = math.floor(vp.X * 0.03)
+		local ww = vp.X - pad * 2
+		local wh = math.min(math.floor(vp.Y * 0.6), 430)
+		local topH = 44
+		local bh = 44
+		m = {
+			ww = ww, wh = wh, wx = pad, wy = math.floor((vp.Y - wh) / 2 + 16),
+			topY = 30, topH = topH, xd = 40, hd = 44, gap = 8, nw = math.min(200, ww - 40 - 44 - 16 - 8),
+			py = 0, ph = 24, pingW = 108, fpsW = 84,
+			clockW = 88, keyW = 88, tabH = 42, addSz = 40,
+			gutter = 30, codeFont = 12, bh = bh, twoRows = true, clipW = ww - 26,
+			btn = { 100, 78, 80 },
+		}
+		m.py = m.wy - 62
+		m.wx2 = m.wx
+		m.row2y = m.wy - 34
+	else
+		m = {
+			ww = d(1030), wh = d(415), wx = OFFX + d(90), wy = OFFY + d(160),
+			topY = OFFY + d(14), topH = d(62), xd = d(60), hd = d(68), gap = d(8), nw = d(284),
+			py = OFFY + d(120), ph = d(26), pingW = d(189), fpsW = d(98),
+			clockW = d(92), keyW = d(94),
+			TABH = math.max(d(54), 20), addSz = d(44), gutter = math.max(d(46), 30), codeFont = math.max(10, d(15)),
+			bh = math.max(d(45), 20), twoRows = false,
+			btn = { d(146), d(115), d(128) }, clipW = d(219),
+		}
+	end
+	if m.TABH then TABH = m.TABH else TABH = m.tabH end
+	local wx, wy, ww, wh = m.wx, m.wy, m.ww, m.wh
+	local rw = compact and 44 or d(70)
+	local rx = compact and (wx + ww - rw - 6) or (wx + ww + d(8))
+
 	win.Position = UDim2.fromOffset(wx, wy)
 	win.Size = UDim2.fromOffset(ww, wh)
 
-	local topH, xd, hd, nw, gap = d(62), d(60), d(68), d(284), d(8)
-	local total = xd + gap + hd + gap + nw
-	local tx, ty = math.floor((vp.X - total) / 2), OFFY + d(14)
-	top.Position = UDim2.fromOffset(tx, ty)
-	top.Size = UDim2.fromOffset(total, topH)
+	local total = m.xd + m.gap + m.hd + m.gap + m.nw
+	top.Position = UDim2.fromOffset(math.floor((vp.X - total) / 2), m.topY)
+	top.Size = UDim2.fromOffset(total, m.topH)
 	closePill.Position = UDim2.fromOffset(0, 0)
-	closePill.Size = UDim2.fromOffset(xd, topH)
-	closeBtn.Size = UDim2.fromOffset(xd, topH)
-	homeBtn.Position = UDim2.fromOffset(xd + gap, 0)
-	homeBtn.Size = UDim2.fromOffset(hd, topH)
-	homeIcon.Size = UDim2.fromOffset(d(26), d(26))
-	navPill.Position = UDim2.fromOffset(xd + gap + hd + gap, 0)
-	navPill.Size = UDim2.fromOffset(nw, topH)
-	local step = math.floor(nw / 4)
-	local isz = math.min(step, topH) - d(6)
+	closePill.Size = UDim2.fromOffset(m.xd, m.topH)
+	closeBtn.Size = UDim2.fromOffset(m.xd, m.topH)
+	homeBtn.Position = UDim2.fromOffset(m.xd + m.gap, 0)
+	homeBtn.Size = UDim2.fromOffset(m.hd, m.topH)
+	homeIcon.Size = UDim2.fromOffset(compact and 20 or d(26), compact and 20 or d(26))
+	navPill.Position = UDim2.fromOffset(m.xd + m.gap + m.hd + m.gap, 0)
+	navPill.Size = UDim2.fromOffset(m.nw, m.topH)
+	local step = math.floor(m.nw / 4)
+	local isz = math.min(step, m.topH) - (compact and 4 or d(6))
 	for i, k in ipairs(navPanels) do
-		navIcons[k].frame.Position = UDim2.fromOffset((i - 1) * step + math.floor((step - isz) / 2), math.floor((topH - isz) / 2))
+		navIcons[k].frame.Position = UDim2.fromOffset((i - 1) * step + math.floor((step - isz) / 2), math.floor((m.topH - isz) / 2))
 		navIcons[k].frame.Size = UDim2.fromOffset(isz, isz)
 	end
 
-	local py, ph = OFFY + d(120), d(26)
 	leftPills.Position = UDim2.fromOffset(0, 0)
 	leftPills.Size = UDim2.fromScale(1, 1)
 	rightPills.Position = UDim2.fromOffset(0, 0)
 	rightPills.Size = UDim2.fromScale(1, 1)
-	pingPill.Position = UDim2.fromOffset(wx, py)
-	pingPill.Size = UDim2.fromOffset(d(189), ph)
-	fpsPill.Position = UDim2.fromOffset(wx + d(202), py)
-	fpsPill.Size = UDim2.fromOffset(d(98), ph)
-	clockPill.Position = UDim2.fromOffset(wx + ww - d(35) - d(92), py)
-	clockPill.Size = UDim2.fromOffset(d(92), ph)
-	keyPill.Position = UDim2.fromOffset(rx + rw - d(94), py)
-	keyPill.Size = UDim2.fromOffset(d(94), ph)
-	local ps = math.max(10, d(12))
+	local ps = compact and 11 or math.max(10, d(12))
+	pingPill.Position = UDim2.fromOffset(wx, m.py)
+	pingPill.Size = UDim2.fromOffset(m.pingW, m.ph)
+	fpsPill.Position = UDim2.fromOffset(wx + m.pingW + d(8), m.py)
+	fpsPill.Size = UDim2.fromOffset(m.fpsW, m.ph)
+	clockPill.Position = UDim2.fromOffset(compact and (wx + ww - m.clockW - m.keyW - d(8)) or (wx + ww - d(35) - m.clockW), compact and m.row2y or m.py)
+	clockPill.Size = UDim2.fromOffset(m.clockW, m.ph)
+	keyPill.Position = UDim2.fromOffset(compact and (wx + ww - m.keyW) or (rx + rw - m.keyW), compact and m.row2y or m.py)
+	keyPill.Size = UDim2.fromOffset(m.keyW, m.ph)
 	pingLabel.TextSize = ps
 	fpsLabel.TextSize = ps
 	keyLabel.TextSize = ps
-	clockLabel.TextSize = math.max(10, d(13))
+	clockLabel.TextSize = ps
 
-	TABH = math.max(d(54), math.floor(d(40)))
-	addTab.Size = UDim2.fromOffset(d(44), d(44))
-	addTab.Position = UDim2.fromOffset(ww - d(44) - d(12), d(16))
-	strip.Position = UDim2.fromOffset(d(10), d(13))
-	strip.Size = UDim2.fromOffset(ww - d(10) - d(12 + 44 + 12), TABH)
+	addTab.Size = UDim2.fromOffset(m.addSz, m.addSz)
+	addTab.Position = UDim2.fromOffset(ww - m.addSz - d(12), compact and 8 or d(16))
+	strip.Position = UDim2.fromOffset(d(10), compact and 8 or d(13))
+	strip.Size = UDim2.fromOffset(ww - d(10) - (m.addSz + d(26)), TABH)
 
-	GUTW = math.max(d(46), 30)
-	LH = math.max(12, d(15)) + 4
-	box.TextSize = math.max(10, d(15))
-	gutter.TextSize = box.TextSize
-	local codeY, codeH = d(84), wh - d(84) - d(82)
+	GUTW = m.gutter
+	box.TextSize = m.codeFont
+	gutter.TextSize = m.codeFont
+	LH = m.codeFont + 4
+	local codeY = compact and (8 + TABH + 10) or d(84)
+	local bottomH = m.twoRows and (m.bh * 2 + d(6)) or m.bh
+	local codeH = wh - codeY - bottomH - d(34)
+	if codeH < 40 then codeH = 40 end
 	code.Position = UDim2.fromOffset(d(14), codeY)
 	code.Size = UDim2.fromOffset(ww - d(28), codeH)
 	panel.Position = UDim2.fromOffset(d(14), codeY)
@@ -751,38 +782,41 @@ local function doLayout()
 	box.Position = UDim2.fromOffset(GUTW + d(8), 0)
 	refresh()
 
-	status.Position = UDim2.fromOffset(d(14), wh - d(74))
-	status.Size = UDim2.fromOffset(ww - d(28), d(18))
-	status.TextSize = math.max(10, d(12))
+	status.Position = UDim2.fromOffset(d(14), wh - bottomH - d(30))
+	status.Size = UDim2.fromOffset(ww - d(28), d(16))
+	status.TextSize = compact and 10 or math.max(10, d(12))
 
-	local bh = math.max(d(45), TOUCH and 38 or 20)
-	bottom.Position = UDim2.fromOffset(d(13), wh - d(12) - bh)
-	bottom.Size = UDim2.fromOffset(ww - d(26), bh)
-	fitBtn(execBtn, d(146), bh)
-	fitBtn(clearBtn, d(115), bh)
-	clearBtn.Position = UDim2.fromOffset(d(146) + d(13), 0)
-	fitBtn(pasteBtn, d(128), bh)
-	pasteBtn.Position = UDim2.fromOffset(d(146) + d(115) + d(26), 0)
-	fitBtn(clipBtn, d(219), bh)
-	clipBtn.Position = UDim2.fromOffset((ww - d(26)) - d(30) - d(219), 0)
+	bottom.Position = UDim2.fromOffset(d(13), wh - d(12) - bottomH)
+	bottom.Size = UDim2.fromOffset(ww - d(26), bottomH)
+	fitBtn(execBtn, m.btn[1], m.bh)
+	fitBtn(clearBtn, m.btn[2], m.bh)
+	clearBtn.Position = UDim2.fromOffset(m.btn[1] + d(8), 0)
+	fitBtn(pasteBtn, m.btn[3], m.bh)
+	pasteBtn.Position = UDim2.fromOffset(m.btn[1] + m.btn[2] + d(16), 0)
+	fitBtn(clipBtn, m.clipW, m.bh)
+	if m.twoRows then
+		clipBtn.Position = UDim2.fromOffset(0, m.bh + d(6))
+	else
+		clipBtn.Position = UDim2.fromOffset((ww - d(26)) - d(30) - m.clipW, 0)
+	end
 	clipBtn.BackgroundTransparency = A.btnDark
 
 	rail.Position = UDim2.fromOffset(rx, wy)
 	rail.Size = UDim2.fromOffset(rw, wh)
-	railAdd.frame.Position = UDim2.fromOffset(math.floor((rw - d(44)) / 2), d(16))
-	railAdd.frame.Size = UDim2.fromOffset(d(44), d(44))
-	railChev.frame.Position = UDim2.fromOffset(math.floor((rw - d(44)) / 2), math.floor(wh / 2 - d(22)))
-	railChev.frame.Size = UDim2.fromOffset(d(44), d(44))
+	railAdd.frame.Position = UDim2.fromOffset(math.floor((rw - m.addSz) / 2), d(14))
+	railAdd.frame.Size = UDim2.fromOffset(m.addSz, m.addSz)
+	railChev.frame.Position = UDim2.fromOffset(math.floor((rw - m.addSz) / 2), math.floor(wh / 2 - m.addSz / 2))
+	railChev.frame.Size = UDim2.fromOffset(m.addSz, m.addSz)
 
-	local fs = d(56)
+	local fs = compact and 52 or d(56)
 	fab.Size = UDim2.fromOffset(fs, fs)
-	fab.Position = UDim2.fromOffset(OFFX + d(18), OFFY + DH * SC - d(84))
+	fab.Position = UDim2.fromOffset(OFFX + d(18), math.min(vp.Y - fs - 14, OFFY + DH * SC - d(84)))
 
 	rebuild()
 
-	R._bounds = { x = wx, y = wy, w = ww, h = wh, railX = rx, railW = rw, tabH = TABH, btnH = bh }
+	R._bounds = { x = wx, y = wy, w = ww, h = wh, railX = rx, railW = rw, tabH = TABH, btnH = m.bh, compact = compact }
 	print(string.format("[DeltaReplica] viewport %dx%d -> window %dx%d at %d,%d | rail %dx%d at %d | tab h=%d | buttons h=%d",
-		math.floor(vp.X), math.floor(vp.Y), ww, wh, wx, wy, rw, wh, rx, TABH, bh))
+		math.floor(vp.X), math.floor(vp.Y), ww, wh, wx, wy, rw, wh, rx, TABH, m.bh))
 end
 
 layout = doLayout
