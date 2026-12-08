@@ -9,7 +9,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Concatenate the source parts into DeltaUI.lua
-        run: cat src/part1.lua src/part2.lua src/part2b.lua src/part3.lua src/part4.lua src/part5.lua src/part6.lua > DeltaUI.lua
+        run: |
+          cat src/part1.lua src/part2.lua src/part2b.lua src/part3.lua src/part4.lua src/part5.lua src/part6.lua > DeltaUI.lua
+          printf '\n' >> DeltaUI.lua
+          wc -c DeltaUI.lua
       - name: Commit the assembled file
         run: |
           git config user.name "bubothy"
