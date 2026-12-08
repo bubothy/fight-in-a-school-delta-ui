@@ -1,0 +1,27 @@
+name: assemble-replica
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rebuild DeltaReplica.lua from its parts
+        run: |
+          head -c 6786 DeltaReplica.lua > /tmp/p1.lua
+          cat /tmp/p1.lua src/r2.lua src/r3.lua src/r4.lua > /tmp/out.lua
+          cp /tmp/out.lua DeltaReplica.lua
+          wc -c DeltaReplica.lua
+      - name: Commit
+        run: |
+          git config user.name "bubothy"
+          git config user.email "bourdroblox@gmail.com"
+          git add DeltaReplica.lua
+          if git diff --cached --quiet; then
+            echo "nothing to commit"
+          else
+            git commit -m "chore: assemble DeltaReplica.lua from parts"
+            git push
+          fi
