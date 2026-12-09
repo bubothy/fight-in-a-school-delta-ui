@@ -1,3 +1,33 @@
+	for _, tab in ipairs(H.tabs) do
+		total = total + (tab.rows or 0)
+		if (tab.rows or 0) == 0 then
+			local warning = label(H.body, tab.name .. ": 0 rows", UDim2.new(1, -16, 0, 20), udim(8, 8), C.red, 20)
+			warning.TextXAlignment = Enum.TextXAlignment.Center
+		end
+	end
+
+	local bodySize = H.body.AbsoluteSize
+	local activeTab = H.tabs[H.active] or { canvas = { 0, 0 } }
+	local canvas = math.floor(activeTab.canvas[H.twoColumns and 2 or 1])
+	warn(string.format("MOBILE rows %d in %d tabs", total, #H.tabs))
+	warn(string.format("MOBILE body abs=%dx%d canvas=%d", math.floor(bodySize.X), math.floor(bodySize.Y), canvas))
+
+	local frames, lastClock = 0, os.clock()
+	track(RunService.RenderStepped:Connect(function()
+		frames = frames + 1
+		local now = os.clock()
+		if now - lastClock >= 0.5 then
+			H.fps = math.floor(frames / (now - lastClock) + 0.5)
+			frames, lastClock = 0, now
+			refreshStats()
+		end
+	end))
+	refreshStats()
+
+	local camera = Workspace.CurrentCamera
+	if camera then
+		track(camera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
+			local wantTwo = root.AbsoluteSize.X > TWO_COLUMN_MIN
 			if wantTwo ~= H.twoColumns then applyMode(wantTwo) end
 		end))
 	end
