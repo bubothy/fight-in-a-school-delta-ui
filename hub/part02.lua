@@ -1,3 +1,4 @@
+		shape(math.floor(size * 0.15), mid - 1, math.max(4, math.floor(size * 0.32)), 2, 1)
 		shape(math.floor(size * 0.53), mid - 1, math.max(4, math.floor(size * 0.32)), 2, 1)
 	elseif kind == "chevron" then
 		shape(mid - 4, mid - 4, 2, math.max(4, math.floor(size * 0.42)), 1, -45)
@@ -15,6 +16,38 @@
 		for _, piece in ipairs(pieces) do piece.BackgroundColor3 = newColor end
 		for _, stroke in ipairs(strokes) do stroke.Color = newColor end
 	end
+end
+
+-- One icon slot. An ImageLabel when icons.lua gave an id and the image loaded,
+-- else the drawn icon in the same place, so a slot is never empty.
+local function iconWidget(parent, kind, size, color, position)
+	local holder = new("Frame", {
+		Name = "Icon", BackgroundTransparency = 1, BorderSizePixel = 0,
+		Size = udim(size, size), Position = position or udim(0, 0),
+	}, parent)
+	local icons = _G.MOBILE_ICONS
+	local id = nil
+	if type(icons) == "table" then id = tonumber(icons[kind]) end
+	if id and ContentProvider then
+		local image = new("ImageLabel", {
+			Name = "Glyph", BackgroundTransparency = 1, BorderSizePixel = 0,
+			Size = UDim2.new(1, 0, 1, 0), Position = udim(0, 0),
+			Image = "rbxassetid://" .. tostring(math.floor(id)),
+			ScaleType = Enum.ScaleType.Fit, ImageColor3 = C.white,
+			ImageTransparency = 0, Visible = true,
+		}, holder)
+		local ok = pcall(function() ContentProvider:PreloadAsync({ image }) end)
+		if ok and image.IsLoaded ~= false then
+			return holder, function(newColor)
+				image.ImageColor3 = C.white
+				image.ImageTransparency = (newColor == C.white) and 0 or 0.45
+			end
+		end
+		image.Visible = false
+		image:Destroy()
+	end
+	local _, drawnPaint = drawIcon(holder, kind, size, color, "Drawn")
+	return holder, drawnPaint
 end
 
 local function tween(inst, time, props)
@@ -159,59 +192,3 @@ local function attackRemote()
 					attackCache = inst
 					return inst
 				end
-			end
-		end
-	end
-	return nil
-end
-
--- Combat
-local auraConnection, auraRange = nil, 18
-local function setKillAura(on)
-	if on then
-		local remote = attackRemote()
-		if not remote then return false, "no attack remote" end
-		if auraConnection then auraConnection:Disconnect() end
-		local clock = 0
-		auraConnection = RunService.Heartbeat:Connect(function(dt)
-			clock = clock + dt
-			if clock < 0.15 then return end
-			clock = 0
-			local mine = rootPart()
-			if not mine then return end
-			for _, target in ipairs(targets(auraRange)) do
-				pcall(function()
-					mine.CFrame = CFrame.lookAt(mine.Position, target.root.Position)
-					callRemote(remote, target.character)
-				end)
-			end
-		end)
-		return true
-	end
-	if auraConnection then
-		auraConnection:Disconnect()
-		auraConnection = nil
-	end
-	return true
-end
-
-local weaveConnection = nil
-local function setAutoWeave(on)
-	if on then
-		if not resolveCommunicate() then return false, "no Communicate remote" end
-		if weaveConnection then weaveConnection:Disconnect() end
-		local clock = 0.5
-		weaveConnection = RunService.Heartbeat:Connect(function(dt)
-			clock = clock + dt
-			if clock < 0.5 then return end
-			clock = 0
-			sendCommand("Weave")
-		end)
-		return true
-	end
-	if weaveConnection then
-		weaveConnection:Disconnect()
-		weaveConnection = nil
-	end
-	return true
-end
