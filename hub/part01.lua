@@ -17,6 +17,8 @@ local TeleportService = game:GetService("TeleportService")
 local Lighting = game:GetService("Lighting")
 local LP = Players.LocalPlayer
 local Stats, LogService, CoreGuiService = nil, nil, nil
+local ContentProvider = nil
+pcall(function() ContentProvider = game:GetService("ContentProvider") end)
 pcall(function() Stats = game:GetService("Stats") end)
 pcall(function() LogService = game:GetService("LogService") end)
 pcall(function() CoreGuiService = game:GetService("CoreGui") end)
@@ -114,10 +116,10 @@ local function label(parent, text, size, position, color, textSize)
 	}, parent)
 end
 
--- Icons: every one is drawn from 2 to 5 Frames. No image, no emoji, no texture.
-local function drawIcon(parent, kind, size, color)
+-- Icons: an online image from icons.lua when it loads, else drawn from 2 to 5 Frames.
+local function drawIcon(parent, kind, size, color, holderName)
 	local holder = new("Frame", {
-		Name = "Icon", BackgroundTransparency = 1, BorderSizePixel = 0,
+		Name = holderName or "Icon", BackgroundTransparency = 1, BorderSizePixel = 0,
 		Size = udim(size, size),
 	}, parent)
 	local mid = math.floor(size / 2)
@@ -183,4 +185,3 @@ local function drawIcon(parent, kind, size, color)
 		shape(mid - 1, 2, 2, math.max(6, size - 4), 1, 45)
 		shape(mid - 1, 2, 2, math.max(6, size - 4), 1, -45)
 	elseif kind == "minimize" then
-		shape(math.floor(size * 0.15), mid - 1, math.max(4, math.floor(size * 0.32)), 2, 1)
