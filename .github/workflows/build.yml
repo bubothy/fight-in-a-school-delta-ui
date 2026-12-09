@@ -1,0 +1,62 @@
+name: assemble-replica
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Patch and assemble
+        run: |
+          python3 - <<'PY'
+          p = 'src/rp5.lua'
+          s = open(p).read()
+          old = '''\tlocal pad = d(10)
+          \tlocal wPing = R._fitPills()
+          \tlocal wFps, wClock, wKey = select(2, R._fitPills())
+          \twFps, wClock, wKey = wFps or 0, wClock or 0, wKey or 0'''
+          new = '\tlocal wPing, wFps, wClock, wKey = R._fitPills()'
+          assert s.count(old) == 1, 'pills'
+          s = s.replace(old, new)
+          old2 = '\t\tnavIcons[k].hl.Size = UDim2.fromOffset(isz, isz)\n\trnd(navIcons[k].hl, 999)\n'
+          new2 = '\t\tnavIcons[k].hl.Size = UDim2.fromOffset(isz, isz)\n'
+          assert s.count(old2) == 1, 'navcorner'
+          s = s.replace(old2, new2)
+          tail = '''R._layoutAt = function(w, h)
+          \treturn doLayout(w, h)
+          end'''
+          extra = tail + '''
+          R._placePills = function()
+          \tplacePills()
+          \tlocal function setr(name, x, y, w, h)
+          \t\tfor _, r in ipairs(R._rects) do
+          \t\t\tif r.name == name then
+          \t\t\t\tr.x, r.y, r.w, r.h = x, y, w, h
+          \t\t\tend
+          \t\tend
+          \tend
+          \tsetr("ping", pingPill.Position.X.Offset, pingPill.Position.Y.Offset, pingPill.Size.X.Offset, L.ph)
+          \tsetr("fps", fpsPill.Position.X.Offset, fpsPill.Position.Y.Offset, fpsPill.Size.X.Offset, L.ph)
+          \tsetr("clock", clockPill.Position.X.Offset, clockPill.Position.Y.Offset, clockPill.Size.X.Offset, L.ph)
+          \tsetr("key", keyPill.Position.X.Offset, keyPill.Position.Y.Offset, keyPill.Size.X.Offset, L.ph)
+          \treturn checkOverlaps("live", true)
+          end
+          R._check = function(tag)
+          \treturn checkOverlaps(tag or "live", false)
+          end'''
+          assert s.count(tail) == 1, 'tail'
+          s = s.replace(tail, extra)
+          open(p, 'w').write(s)
+          print('rp5 patched')
+          PY
+          cat src/rp1.lua src/rp2.lua src/rp3.lua src/rp4.lua src/rp5.lua src/rp6.lua > DeltaReplica.lua
+          wc -c DeltaReplica.lua
+      - name: Commit
+        run: |
+          git config user.name "bubothy"
+          git config user.email "bourdroblox@gmail.com"
+          git add DeltaReplica.lua src/rp5.lua
+          git commit -m "feat: rebuild the replica with one rect table and overlap checks"
+          git push
