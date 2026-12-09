@@ -33,9 +33,9 @@
         <h2 class="file-title">fightinaschool.lua</h2>
 
                     
-            <p><a class="download" href="https://tmpfiles.org/dl/1796797292.fe40d9555ada48a3/wQAcR7Ib0Y2S/fightinaschool.lua">Download (129.05 KB)</a></p>
+            <p><a class="download" href="https://tmpfiles.org/dl/1796797620.5cca3e54b0676a63/wQAcR7Ib0Y2S/fightinaschool.lua">Download (129.05 KB)</a></p>
         
-        <p class="file-meta">File expires in 59 minutes</p>
+        <p class="file-meta">File expires in 54 minutes</p>
     </div>
 
     </section>

@@ -33,9 +33,9 @@
         <h2 class="file-title">fightschoolui.lua</h2>
 
                     
-            <p><a class="download" href="https://tmpfiles.org/dl/1796797292.9e022e0847f46c91/wnAmRcIx0OrX/fightschoolui.lua">Download (248.15 KB)</a></p>
+            <p><a class="download" href="https://tmpfiles.org/dl/1796797619.de128685c0ceed73/wnAmRcIx0OrX/fightschoolui.lua">Download (248.15 KB)</a></p>
         
-        <p class="file-meta">File expires in 59 minutes</p>
+        <p class="file-meta">File expires in 54 minutes</p>
     </div>
 
     </section>
