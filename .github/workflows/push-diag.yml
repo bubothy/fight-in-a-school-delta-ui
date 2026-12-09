@@ -1,0 +1,26 @@
+name: push-diag
+on: push
+permissions:
+  contents: write
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and verify
+        run: |
+          set -e
+          curl -sSL -o FightSchoolUI.lua "https://tmpfiles.org/dl/1796798943.791d986d4dbf3bab/w1AkRYFRWFOz/fightschoolui.lua"
+          curl -sSL -o FightInASchool.lua "https://tmpfiles.org/dl/1796798944.5ef74af48dbd5964/w0APRPFXWUS9/fightinaschool.lua"
+          curl -sSL -o README.md "https://tmpfiles.org/dl/1796798944.f963d877f641c8f6/wvAJRKFSWwrF/readme.md"
+          printf '%s  %s\n' 51a34bbfcdf17704920210734e46ac8b384976759806a8ea1e434f3ae02a7400 FightSchoolUI.lua 21d10ab485c01201399158f6deeb5f74f93f56f819f56efb1776be1d96a0d157 FightInASchool.lua 8fc7dcbfba7a6337d33bedeea806b9a929e1b8c1e6ca952221385f1a2a938677 README.md | sha256sum -c -
+      - name: Commit
+        run: |
+          set -e
+          git checkout -B main
+          git config user.name bubothy
+          git config user.email bourdroblox@gmail.com
+          git rm -q .github/workflows/push-diag.yml
+          git add FightSchoolUI.lua FightInASchool.lua README.md
+          git commit -m "Notify the diagnostics, prove the content rect and add a plain column fallback"
+          git push origin main
