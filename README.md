@@ -241,6 +241,13 @@ With a build error the console opens by itself, so the reason is on screen
 without a tap. The panel holds 200 lines at 11 px, scrolls to the newest line
 when it opens and has its own 40 px close button.
 
+The panel has a **Copy** button. It tries `setclipboard`, then
+`writeclipboard`, then `toclipboard`, then `Clipboard.set`, inside `pcall`, and
+says `Console copied (N lines)` or `Clipboard is not available in this
+executor`. If no clipboard exists, **Select** opens the same text in a box. Long
+press the text, then use the phone's own copy menu. The copied text starts with
+`FIAS HUB 1.4.1  UI 2.2` and keeps the last 200 lines.
+
 **Settings -> Diagnostics**, at the bottom of Settings, has **Copy report**,
 **Copy console**, **Console** and **Rebuild** buttons as a backup.
 

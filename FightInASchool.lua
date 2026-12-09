@@ -22,8 +22,8 @@
 ]]
 
 local GAME_ID = 17698425045
-local SCRIPT_VERSION = "1.4.0"
-local CACHE_VERSION = "2.1"
+local SCRIPT_VERSION = "1.4.1"
+local CACHE_VERSION = "2.2"
 local LIBRARY_URL = "https://raw.githubusercontent.com/bubothy/fight-in-a-school-delta-ui/main/FightSchoolUI.lua"
 local ENV = (getgenv and getgenv()) or _G
 
@@ -3788,6 +3788,9 @@ local function Main()
 	-- Copy anything logged before the window existed into the console.
 	Script.FlushPendingLogs()
 
+	-- The first line of the copied text names both versions.
+	Win.consoleHeader = "FIAS HUB " .. SCRIPT_VERSION .. "  UI " .. tostring(UI.Version or "?")
+
 	-- A rotation or a resize changes the card columns, so print the counts again.
 	Win.OnModeChange = function()
 		Script.LogDiagnostics(false)
@@ -4122,7 +4125,7 @@ local function Main()
 			Text = "FIAS HUB " .. SCRIPT_VERSION
 				.. "\nTargets game build 17698425045 (Fight In A School)."
 				.. "\nSome features fall back as unavailable when this build lacks the remote or value."
-				.. "\nInterface: FightSchoolUI v2.1. Credit: bubothy",
+				.. "\nInterface: FightSchoolUI v2.2. Credit: bubothy",
 			Height = 86,
 		})
 	end
@@ -4301,17 +4304,8 @@ function Script.RebuildCategory(name)
 			diagnosticsCard:Button({
 				Name = "Copy console",
 				Callback = function()
-					local clip = ENV.setclipboard or setclipboard
-					if type(clip) ~= "function" then
-						Win:Notify({ Title = "Console", Content = "No setclipboard in this executor", Type = "warn" })
-						return
-					end
-					local ok = pcall(clip, Win:ConsoleText())
-					Win:Notify({
-						Title = "Console",
-						Content = ok and "Console copied" or "The clipboard refused the text",
-						Type = ok and "success" or "warn",
-					})
+					local ok, message = Win:CopyConsole()
+					Win:Notify({ Title = "Console", Content = message, Type = ok and "success" or "warn" })
 				end,
 			})
 			diagnosticsCard:Button({

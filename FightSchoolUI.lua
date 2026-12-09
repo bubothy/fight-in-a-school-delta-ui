@@ -67,7 +67,7 @@
 ]]
 
 local ENV = (getgenv and getgenv()) or _G
-local VERSION = "2.1"
+local VERSION = "2.2"
 
 do -- Remove the previous run before it can fight with the new one.
 	local ok, old = pcall(function()
@@ -2926,7 +2926,7 @@ function Window:_buildConsole()
 		BackgroundColor3 = Theme.Raised,
 		BackgroundTransparency = 0.2,
 		BorderSizePixel = 0,
-		Position = UDim2.new(1, -104, 0, 12),
+		Position = UDim2.new(1, -210, 0, 12),
 		Size = UDim2.fromOffset(52, 24),
 		Text = "Clear",
 		TextColor3 = Theme.Sub,
@@ -2956,6 +2956,50 @@ function Window:_buildConsole()
 	close.MouseButton1Click:Connect(function()
 		if not self._dead then
 			self:ToggleConsole(false)
+		end
+	end)
+
+	-- Copy and Select sit in the panel itself, so a phone needs no keyboard.
+	self.copyButton = Util.new("TextButton", {
+		Name = "ConsoleCopy",
+		BackgroundColor3 = Theme.Raised,
+		BackgroundTransparency = 0.1,
+		BorderSizePixel = 0,
+		Position = UDim2.new(1, -88, 0, 4),
+		Size = UDim2.fromOffset(40, 40),
+		Text = "Copy",
+		TextColor3 = Theme.Text,
+		TextSize = 11,
+		Font = Theme.FontMed,
+		AutoButtonColor = false,
+		ZIndex = 42,
+	}, self.console)
+	Util.corner(self.copyButton, 6)
+	self.copyButton.MouseButton1Click:Connect(function()
+		if not self._dead then
+			local ok, message = self:CopyConsole()
+			self:Notify({ Title = "Console", Content = message, Type = ok and "success" or "warn" })
+		end
+	end)
+
+	self.selectButton = Util.new("TextButton", {
+		Name = "ConsoleSelectButton",
+		BackgroundColor3 = Theme.Raised,
+		BackgroundTransparency = 0.1,
+		BorderSizePixel = 0,
+		Position = UDim2.new(1, -152, 0, 4),
+		Size = UDim2.fromOffset(58, 40),
+		Text = "Select",
+		TextColor3 = Theme.Sub,
+		TextSize = 11,
+		Font = Theme.FontMed,
+		AutoButtonColor = false,
+		ZIndex = 42,
+	}, self.console)
+	Util.corner(self.selectButton, 6)
+	self.selectButton.MouseButton1Click:Connect(function()
+		if not self._dead then
+			self:ShowConsoleSelection()
 		end
 	end)
 
@@ -4871,14 +4915,126 @@ function Window:_flushLogs()
 end
 
 function Window:ConsoleText()
-	local lines = {}
+	local entries = {}
 	for _, entry in ipairs(self._logLines) do
-		table.insert(lines, entry.text)
+		table.insert(entries, entry.text)
 	end
 	for _, entry in ipairs(self._pendingLogs or {}) do
-		table.insert(lines, entry.text)
+		table.insert(entries, entry.text)
+	end
+	local lines = {}
+	if self.consoleHeader and self.consoleHeader ~= "" then
+		table.insert(lines, self.consoleHeader)
+	end
+	-- Same 200 line cap as the panel.
+	local keep = 200 - #lines
+	local first = math.max(1, #entries - keep + 1)
+	for index = first, #entries do
+		table.insert(lines, entries[index])
 	end
 	return table.concat(lines, "\n")
+end
+
+-- Copy in order, inside pcall, and say which one worked.
+function Window:CopyConsole()
+	local text = self:ConsoleText()
+	local count = 1
+	for _ in string.gmatch(text, "\n") do
+		count = count + 1
+	end
+	local names = { "setclipboard", "writeclipboard", "toclipboard", "Clipboard.set" }
+	local calls = {
+		function(value)
+			return setclipboard(value)
+		end,
+		function(value)
+			return writeclipboard(value)
+		end,
+		function(value)
+			return toclipboard(value)
+		end,
+		function(value)
+			return Clipboard.set(Clipboard, value)
+		end,
+	}
+	for index, fn in ipairs(calls) do
+		if pcall(fn, text) then
+			self.lastCopyMethod = names[index]
+			return true, "Console copied (" .. count .. " lines)", names[index]
+		end
+	end
+	self.lastCopyMethod = nil
+	return false, "Clipboard is not available in this executor", nil
+end
+
+-- Fallback for no clipboard: a box the user can long press and select.
+function Window:ShowConsoleSelection()
+	if not self.console then
+		return nil
+	end
+	if self.selectOverlay then
+		self.selectOverlay.Visible = true
+		return self.selectOverlay
+	end
+	local overlay = Util.new("Frame", {
+		Name = "ConsoleSelectOverlay",
+		BackgroundColor3 = Theme.Base,
+		BackgroundTransparency = 0.02,
+		BorderSizePixel = 0,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = 60,
+	}, self.console)
+	Util.corner(overlay, 10)
+	Util.titleLabel(overlay, {
+		Name = "SelectHint",
+		Text = "Long press the text, then use the phone menu",
+		TextSize = 11,
+		TextColor3 = Theme.Sub,
+		Position = UDim2.fromOffset(12, 8),
+		Size = UDim2.new(1, -120, 0, 18),
+		ZIndex = 61,
+	})
+	local close = Util.new("TextButton", {
+		Name = "SelectClose",
+		BackgroundColor3 = Theme.Raised,
+		BackgroundTransparency = 0.1,
+		BorderSizePixel = 0,
+		Position = UDim2.new(1, -44, 0, 4),
+		Size = UDim2.fromOffset(40, 40),
+		Text = "",
+		AutoButtonColor = false,
+		ZIndex = 62,
+	}, overlay)
+	Util.corner(close, 6)
+	Icons.draw(close, "close", 16, Theme.Sub).Position = UDim2.fromOffset(12, 12)
+	close.MouseButton1Click:Connect(function()
+		if not self._dead then
+			if self.selectOverlay then
+				self.selectOverlay.Visible = false
+			end
+		end
+	end)
+	local box = Util.new("TextBox", {
+		Name = "ConsoleSelectBox",
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Position = UDim2.fromOffset(10, 30),
+		Size = UDim2.new(1, -20, 1, -40),
+		ClearTextOnFocus = false,
+		TextEditable = true,
+		TextWrapped = false,
+		MultiLine = true,
+		Text = self:ConsoleText(),
+		TextSize = 11,
+		Font = Theme.Font,
+		TextColor3 = Theme.Text,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextYAlignment = Enum.TextYAlignment.Top,
+		ZIndex = 61,
+	}, overlay)
+	self.selectOverlay = overlay
+	self.selectBox = box
+	return overlay
 end
 
 function Window:ClearConsole()
