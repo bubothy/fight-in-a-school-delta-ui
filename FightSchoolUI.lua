@@ -67,7 +67,7 @@
 ]]
 
 local ENV = (getgenv and getgenv()) or _G
-local VERSION = "1.4"
+local VERSION = "1.5"
 
 do -- Remove the previous run before it can fight with the new one.
 	local ok, old = pcall(function()
@@ -2018,6 +2018,25 @@ end
 -- code draws the window at every screen size.
 -- ==========================================================================
 
+-- Every part is measured in layout units. A UIScale turns those units into
+-- screen pixels. The phone layout is one design 378 units wide, so the scale
+-- is close to 1 on a phone and its numbers read as screen pixels.
+local DESKTOP_DIMS = {
+	HEADER = 52, STATUS = 34, CHIPS = 58, PAD = 12, GAP = 12,
+	ROW = 46, ROW_GAP = 6, CARD_GAP = 12, CARD_PAD = 12,
+	BUTTON = 44, FEATURE = 44, LABEL = 20, SECTION = 26, DIVIDER = 14,
+	CHIP = 44, TOP = 0, BOTTOM = 0, MARGIN = 8, HDR_BTN = 26,
+}
+
+-- Tight single column parts for a phone: short header, one chip row, a thin
+-- status bar, 8 px under the notch and 12 px above the home bar.
+local PHONE_DIMS = {
+	HEADER = 46, STATUS = 24, CHIPS = 46, PAD = 10, GAP = 8,
+	ROW = 40, ROW_GAP = 4, CARD_GAP = 8, CARD_PAD = 10,
+	BUTTON = 36, FEATURE = 36, LABEL = 18, SECTION = 24, DIVIDER = 12,
+	CHIP = 36, TOP = 8, BOTTOM = 12, MARGIN = 6, HDR_BTN = 36,
+}
+
 local Metrics = {
 	HEADER = 52,
 	STATUS = 34,
@@ -2027,23 +2046,60 @@ local Metrics = {
 	GAP = 12,
 	DESKTOP_W = 700,
 	DESKTOP_H = 460,
-	PHONE_W = 340,
-	PHONE_H = 600,
 	MIN_W = 560,
 	MIN_H = 380,
 	MAX_W = 980,
 	MAX_H = 660,
-	PHONE_MIN_W = 300,
-	PHONE_MIN_H = 440,
-	PHONE_MAX_W = 430,
-	PHONE_MAX_H = 660,
+	PHONE_DESIGN_W = 378,
+	PHONE_MARGIN = 6,
+	PHONE_MIN_SCALE = 0.34,
+	MIN_CARD_W = 300,
 }
+
+function Metrics.dims(phone)
+	if not phone then
+		return DESKTOP_DIMS
+	end
+	local d = {}
+	for key, value in pairs(PHONE_DIMS) do
+		d[key] = value
+	end
+	-- Keep 8 px as the minimum top space, and grow it when the device reports
+	-- a notch, so the header buttons never sit under it.
+	if Metrics.phoneTop and Metrics.phoneTop() > d.TOP then
+		d.TOP = Metrics.phoneTop()
+	end
+	return d
+end
+
+function Metrics.phoneTop()
+	local top = PHONE_DIMS.TOP
+	pcall(function()
+		local guiService = game:GetService("GuiService")
+		local inset = guiService:GetGuiInset()
+		if type(inset) == "table" and tonumber(inset.Y) and inset.Y > top then
+			top = math.min(inset.Y, 60)
+		end
+	end)
+	return top
+end
+
+function Metrics.configure(phone)
+	local d = Metrics.dims(phone)
+	for key, value in pairs(d) do
+		Metrics[key] = value
+	end
+	Metrics._phoneDims = phone == true
+end
 
 function Metrics.rect(name, x, y, w, h)
 	return { name = name, x = x, y = y, w = w, h = h }
 end
 
 function Metrics.viewport()
+	if Metrics._vpOverride then
+		return Metrics._vpOverride
+	end
 	local ok, vp = pcall(function()
 		return workspace.CurrentCamera.ViewportSize
 	end)
@@ -2065,42 +2121,50 @@ function Metrics.isPhone(vp)
 end
 
 function Metrics.scaleFor(vp, phone, mul)
-	local scale
 	if phone then
-		scale = vp.X / 700 * 0.92
-	else
-		scale = math.min(vp.X / 700, vp.Y / 460)
+		-- Start from the screen width. The design is PHONE_DESIGN_W wide, so
+		-- the window leaves PHONE_MARGIN at each side. The old 0.62 floor made
+		-- a phone window wider than the screen, so the scale may now go down to
+		-- PHONE_MIN_SCALE.
+		local scale = (vp.X - Metrics.PHONE_MARGIN * 2) / Metrics.PHONE_DESIGN_W
+		return Util.clamp(scale, Metrics.PHONE_MIN_SCALE, 1) * (mul or 1)
 	end
+	local scale = math.min(vp.X / 700, vp.Y / 460)
 	return Util.clamp(scale, 0.62, 1.35) * (mul or 1)
 end
 
 function Metrics.geometry(dw, dh, vp, mul)
 	local phone = Metrics.isPhone(vp)
 	local scale = Metrics.scaleFor(vp, phone, mul)
-	local fitW = vp.X / math.max(scale, 0.01)
-	local fitH = vp.Y / math.max(scale, 0.01)
+	local d = Metrics.dims(phone)
 	if phone then
-		dw = math.max(300, math.min(fitW * 0.96, 700))
-		dh = math.max(300, math.min(fitH * (vp.Y < 500 and 0.94 or 0.62), 460))
+		-- The window is the screen minus the margin. No fixed size cap.
+		dw = math.max((vp.X - Metrics.PHONE_MARGIN * 2) / math.max(scale, 0.01), 200)
+		dh = math.max((vp.Y - Metrics.PHONE_MARGIN * 2) / math.max(scale, 0.01), 200)
 	else
+		local fitW = vp.X / math.max(scale, 0.01)
+		local fitH = vp.Y / math.max(scale, 0.01)
 		dw = Util.clamp(fitW * 0.96, Metrics.MIN_W, Metrics.MAX_W)
 		dh = Util.clamp(fitH * 0.95, Metrics.MIN_H, Metrics.MAX_H)
 	end
 	local blocks = {}
-	blocks.header = Metrics.rect("Header", 0, 0, dw, Metrics.HEADER)
+	blocks.header = Metrics.rect("Header", 0, d.TOP, dw, d.HEADER)
 	if phone then
-		blocks.chips = Metrics.rect("CategoryChips", 0, Metrics.HEADER, dw, Metrics.CHIPS)
-		blocks.content = Metrics.rect("Content", 0, Metrics.HEADER + Metrics.CHIPS, dw, math.max(dh - Metrics.HEADER - Metrics.CHIPS - Metrics.STATUS, 120))
+		local contentY = d.TOP + d.HEADER + d.CHIPS
+		local contentH = dh - contentY - d.BOTTOM - d.STATUS
+		blocks.chips = Metrics.rect("CategoryChips", 0, d.TOP + d.HEADER, dw, d.CHIPS)
+		blocks.content = Metrics.rect("Content", 0, contentY, dw, math.max(contentH, 1))
 	else
-		blocks.sidebar = Metrics.rect("Sidebar", 0, Metrics.HEADER, Metrics.SIDEBAR, dh - Metrics.HEADER - Metrics.STATUS)
-		blocks.content = Metrics.rect("Content", Metrics.SIDEBAR, Metrics.HEADER, math.max(dw - Metrics.SIDEBAR, 120), math.max(dh - Metrics.HEADER - Metrics.STATUS, 120))
+		blocks.sidebar = Metrics.rect("Sidebar", 0, d.HEADER, Metrics.SIDEBAR, dh - d.HEADER - d.STATUS)
+		blocks.content = Metrics.rect("Content", Metrics.SIDEBAR, d.HEADER, math.max(dw - Metrics.SIDEBAR, 120), math.max(dh - d.HEADER - d.STATUS, 120))
 	end
-	blocks.status = Metrics.rect("StatusBar", 0, dh - Metrics.STATUS, dw, Metrics.STATUS)
+	blocks.status = Metrics.rect("StatusBar", 0, dh - d.BOTTOM - d.STATUS, dw, d.STATUS)
 	return {
 		phone = phone,
 		dw = dw,
 		dh = dh,
 		scale = scale,
+		dims = d,
 		blocks = blocks,
 	}
 end
@@ -2161,6 +2225,11 @@ function Window:_init(opts)
 	self._phone = false
 	self._scaleMul = 1
 	self._blurEnabled = true
+
+	-- Phone parts must be known before the cards and rows are built.
+	self._vp = Metrics.viewport()
+	self._phone = Metrics.isPhone(self._vp)
+	Metrics.configure(self._phone)
 
 	self:_loadLayout()
 	self:_buildGui()
@@ -2313,6 +2382,7 @@ function Window:_buildHeader()
 		ZIndex = 12,
 	}, self.header)
 	Util.corner(logo, 8)
+	self.logo = logo
 	local gradient = Util.new("UIGradient", {
 		Color = ColorSequence.new(Theme.Accent, Theme.AccentDark),
 		Rotation = 45,
@@ -2801,11 +2871,14 @@ function Window:_applyLayout()
 	local vp = Metrics.viewport()
 	local phone = Metrics.isPhone(vp)
 	self._phone = phone
+	Metrics.configure(phone)
+	local d = Metrics.dims(phone)
+	self._dims = d
 	local geom = Metrics.geometry(self._dw, self._dh, vp, self._scaleMul or 1)
 	self._dw, self._dh = geom.dw, geom.dh
 	local viewScale = geom.scale
-	local fitX = (vp.X - 16) / math.max(self._dw, 1)
-	local fitY = (vp.Y - 16) / math.max(self._dh, 1)
+	local fitX = (vp.X - d.MARGIN * 2) / math.max(self._dw, 1)
+	local fitY = (vp.Y - d.MARGIN * 2) / math.max(self._dh, 1)
 	viewScale = math.min(viewScale, fitX, fitY)
 	self._scale = viewScale
 	self._vp = vp
@@ -2814,29 +2887,31 @@ function Window:_applyLayout()
 
 	self._scaleObj.Scale = viewScale
 	self.win.ClipsDescendants = not phone
-	self.win.Size = UDim2.fromOffset(self._dw, self._minimized and Metrics.HEADER or self._dh)
-	self.shadow.Size = UDim2.fromOffset(self._dw + 24, (self._minimized and Metrics.HEADER or self._dh) + 24)
-	self.win.AnchorPoint = phone and Vector2.new(0.5, 1) or Vector2.new(0.5, 0.5)
+	self.win.Size = UDim2.fromOffset(self._dw, self._minimized and d.HEADER or self._dh)
+	self.shadow.Visible = not phone
+	self.shadow.Size = UDim2.fromOffset(self._dw + 24, (self._minimized and d.HEADER or self._dh) + 24)
+	self.win.AnchorPoint = Vector2.new(0.5, 0.5)
 	self:_applyPosition()
 
-	self.header.Size = UDim2.new(1, 0, 0, Metrics.HEADER)
 	self.header.Visible = true
+	self.header.Position = UDim2.fromOffset(0, d.TOP)
+	self.header.Size = UDim2.new(1, 0, 0, d.HEADER)
 	self.status.Visible = not self._minimized
-	self.sidebar.Visible = (not geom.phone) and (not self._minimized)
-	self.chipList.Visible = geom.phone and (not self._minimized)
+	self.status.Position = UDim2.fromOffset(0, self._dh - d.BOTTOM - d.STATUS)
+	self.status.Size = UDim2.new(1, 0, 0, d.STATUS)
+	self.sidebar.Visible = (not phone) and (not self._minimized)
+	self.chipList.Visible = phone and (not self._minimized)
 	self.console.Visible = self._consoleOpen and (not self._minimized)
+	self.resizeGrip.Visible = not phone
 
-	self.status.Position = UDim2.new(0, 0, 1, -Metrics.STATUS)
-	if geom.phone then
-		self.chipList.Position = UDim2.fromOffset(0, Metrics.HEADER)
-		self.chipList.Size = UDim2.new(1, 0, 0, Metrics.CHIPS)
-		self.content.Position = UDim2.fromOffset(b.content.x, b.content.y)
-		self.content.Size = UDim2.fromOffset(b.content.w, b.content.h)
+	if phone then
+		self.chipList.Position = UDim2.fromOffset(0, d.TOP + d.HEADER)
+		self.chipList.Size = UDim2.new(1, 0, 0, d.CHIPS)
 	else
 		self.sidebar.Size = UDim2.new(0, Metrics.SIDEBAR, 0, b.sidebar.h)
-		self.content.Position = UDim2.fromOffset(b.content.x, b.content.y)
-		self.content.Size = UDim2.fromOffset(b.content.w, b.content.h)
 	end
+	self.content.Position = UDim2.fromOffset(b.content.x, b.content.y)
+	self.content.Size = UDim2.fromOffset(b.content.w, b.content.h)
 
 	self:_layoutHeader()
 	self:_layoutStatus(vp)
@@ -2857,7 +2932,9 @@ function Window:_styleText()
 		return
 	end
 	local scale = math.max(self._scale or 1, 0.01)
-	local floorSize = self._phone and (12 / scale) or 0
+	-- Phone: keep the set size and let the UIScale shrink it. Clamp only the
+	-- result on screen to 11..15 px. No blanket floor, so rows stay their size.
+	local minPx, maxPx = 11, 15
 	local ok, list = pcall(function()
 		return self.gui:GetDescendants()
 	end)
@@ -2881,8 +2958,18 @@ function Window:_styleText()
 				end)
 			end
 			if type(base) == "number" then
+				local target = base
+				if self._phone then
+					local px = base * scale
+					if px < minPx then
+						px = minPx
+					elseif px > maxPx then
+						px = maxPx
+					end
+					target = px / scale
+				end
 				pcall(function()
-					item.TextSize = math.max(base, floorSize)
+					item.TextSize = target
 				end)
 			end
 		end
@@ -2920,59 +3007,116 @@ function Window:_bindLayoutSignals()
 	end)
 end
 
+local function centerButtonIcon(btn, btnSize, iconSize)
+	local ok, children = pcall(function()
+		return btn:GetChildren()
+	end)
+	if not ok or not children then
+		return
+	end
+	for _, child in ipairs(children) do
+		local isImage = false
+		pcall(function()
+			isImage = child:IsA("ImageLabel")
+		end)
+		if isImage then
+			pcall(function()
+				child.Position = UDim2.fromOffset((btnSize - iconSize) / 2, (btnSize - iconSize) / 2)
+			end)
+		end
+	end
+end
+
 function Window:_layoutHeader()
 	local dw = self._dw
-	local searchW = self._phone and 130 or 210
-	local searchX = self._phone and 118 or (dw - searchW) / 2
-	self.searchBox.Position = UDim2.fromOffset(searchX, 10)
-	self.searchBox.Size = UDim2.fromOffset(searchW, 32)
-	self.searchInput.PlaceholderText = self._phone and "Search..." or "Search features..."
-	self.versionLabel.Visible = not self._phone
-	if self._phone then
-		self.titleLabel.TextSize = 14
-		self.titleLabel.Size = UDim2.fromOffset(80, 18)
-		self.titleLabel.Position = UDim2.fromOffset(48, 11)
+	local d = Metrics.dims(self._phone)
+	if self.logo then
+		self.logo.Position = UDim2.fromOffset(14, d.TOP + (d.HEADER - 28) / 2)
 	end
-	self.minButton.Position = UDim2.new(1, -48, 0, 13)
-	self.closeButton.Position = UDim2.new(1, -14, 0, 13)
+	if self._phone then
+		-- 36 px buttons stay above 34 px on screen and clear of the notch.
+		local bw = math.min(math.max(d.HDR_BTN, 34 / math.max(self._scale or 1, 0.01)), d.HEADER - 4)
+		local by = d.TOP + (d.HEADER - bw) / 2
+		local closeX = -8 - bw
+		self.closeButton.Size = UDim2.fromOffset(bw, bw)
+		self.closeButton.Position = UDim2.new(1, closeX, 0, by)
+		self.minButton.Size = UDim2.fromOffset(bw, bw)
+		self.minButton.Position = UDim2.new(1, closeX - 6 - bw, 0, by)
+		centerButtonIcon(self.closeButton, bw, 14)
+		centerButtonIcon(self.minButton, bw, 14)
+		self.titleLabel.TextSize = 13
+		self.titleLabel.Size = UDim2.fromOffset(62, 18)
+		self.titleLabel.Position = UDim2.fromOffset(48, d.TOP + (d.HEADER - 18) / 2)
+		self.searchBox.Position = UDim2.fromOffset(112, d.TOP + (d.HEADER - 30) / 2)
+		self.searchBox.Size = UDim2.fromOffset(math.max(dw + closeX - 6 - bw - 8 - 112, 80), 30)
+		self.searchInput.PlaceholderText = "Search"
+	else
+		self.titleLabel.TextSize = 15
+		self.titleLabel.Size = UDim2.fromOffset(180, 18)
+		self.titleLabel.Position = UDim2.fromOffset(50, 10)
+		self.closeButton.Size = UDim2.fromOffset(26, 26)
+		self.closeButton.Position = UDim2.new(1, -14, 0, 13)
+		self.minButton.Size = UDim2.fromOffset(26, 26)
+		self.minButton.Position = UDim2.new(1, -48, 0, 13)
+		centerButtonIcon(self.closeButton, 26, 14)
+		centerButtonIcon(self.minButton, 26, 14)
+		self.searchBox.Position = UDim2.fromOffset((dw - 210) / 2, 10)
+		self.searchBox.Size = UDim2.fromOffset(210, 32)
+		self.searchInput.PlaceholderText = "Search features..."
+	end
+	self.versionLabel.Visible = not self._phone
 end
 
 function Window:_statusRectsFor(dw, phone)
-	local consoleX = dw - 104
+	local d = Metrics.dims(phone)
 	if phone then
+		-- Right to left: console, players, ping, FPS. They fit a 24 px bar.
 		return {
-			Metrics.rect("StatusFPS", dw - 278, 0, 44, Metrics.STATUS),
-			Metrics.rect("StatusPing", dw - 230, 0, 52, Metrics.STATUS),
-			Metrics.rect("StatusPlayers", dw - 174, 0, 66, Metrics.STATUS),
-			Metrics.rect("StatusConsole", consoleX, 0, 74, Metrics.STATUS),
+			Metrics.rect("StatusFPS", dw - 256, 0, 54, d.STATUS),
+			Metrics.rect("StatusPing", dw - 198, 0, 58, d.STATUS),
+			Metrics.rect("StatusPlayers", dw - 136, 0, 60, d.STATUS),
+			Metrics.rect("StatusConsole", dw - 70, 0, 62, d.STATUS),
 		}
 	end
 	return {
-		Metrics.rect("StatusExecutor", 12, 0, 150, Metrics.STATUS),
-		Metrics.rect("StatusFPS", dw - 308, 0, 54, Metrics.STATUS),
-		Metrics.rect("StatusPing", dw - 246, 0, 58, Metrics.STATUS),
-		Metrics.rect("StatusPlayers", dw - 182, 0, 72, Metrics.STATUS),
-		Metrics.rect("StatusConsole", consoleX, 0, 74, Metrics.STATUS),
+		Metrics.rect("StatusExecutor", 12, 0, 150, d.STATUS),
+		Metrics.rect("StatusFPS", dw - 308, 0, 54, d.STATUS),
+		Metrics.rect("StatusPing", dw - 246, 0, 58, d.STATUS),
+		Metrics.rect("StatusPlayers", dw - 182, 0, 72, d.STATUS),
+		Metrics.rect("StatusConsole", dw - 104, 0, 74, d.STATUS),
 	}
 end
 
 function Window:_layoutStatus(vp)
 	local dw = self._dw
-	self.consoleButton.Position = UDim2.new(1, -30, 0.5, -11)
-	self.consoleButton.Size = UDim2.fromOffset(74, 22)
-	self.executorLabel.Visible = not self._phone
 	if self._phone then
 		self.fpsLabel.AnchorPoint = Vector2.new(1, 0.5)
 		self.pingLabel.AnchorPoint = Vector2.new(1, 0.5)
 		self.playersLabel.AnchorPoint = Vector2.new(1, 0.5)
-		self.fpsLabel.Position = UDim2.new(1, -234, 0.5, -7)
-		self.pingLabel.Position = UDim2.new(1, -178, 0.5, -7)
-		self.playersLabel.Position = UDim2.new(1, -108, 0.5, -7)
+		self.consoleButton.AnchorPoint = Vector2.new(1, 0)
+		self.fpsLabel.Size = UDim2.fromOffset(54, 14)
+		self.pingLabel.Size = UDim2.fromOffset(58, 14)
+		self.playersLabel.Size = UDim2.fromOffset(60, 14)
+		self.fpsLabel.Position = UDim2.new(1, -200, 0.5, -7)
+		self.pingLabel.Position = UDim2.new(1, -140, 0.5, -7)
+		self.playersLabel.Position = UDim2.new(1, -76, 0.5, -7)
+		self.consoleButton.Size = UDim2.fromOffset(62, 18)
+		self.consoleButton.Position = UDim2.new(1, -8, 0.5, -9)
 	else
+		self.fpsLabel.AnchorPoint = Vector2.new(1, 0.5)
+		self.pingLabel.AnchorPoint = Vector2.new(1, 0.5)
+		self.playersLabel.AnchorPoint = Vector2.new(1, 0.5)
+		self.consoleButton.AnchorPoint = Vector2.new(1, 0)
+		self.fpsLabel.Size = UDim2.fromOffset(54, 14)
+		self.pingLabel.Size = UDim2.fromOffset(58, 14)
+		self.playersLabel.Size = UDim2.fromOffset(72, 14)
 		self.fpsLabel.Position = UDim2.new(1, -254, 0.5, -7)
 		self.pingLabel.Position = UDim2.new(1, -188, 0.5, -7)
 		self.playersLabel.Position = UDim2.new(1, -110, 0.5, -7)
+		self.consoleButton.Size = UDim2.fromOffset(74, 22)
+		self.consoleButton.Position = UDim2.new(1, -30, 0.5, -11)
 	end
+	self.executorLabel.Visible = not self._phone
 	self._statusRects = self:_statusRectsFor(dw, self._phone)
 end
 
@@ -2980,10 +3124,11 @@ function Window:_layoutConsole()
 	if not self.console then
 		return
 	end
+	local d = Metrics.dims(self._phone)
 	local w = self._dw - 20
 	local h = 164
 	self.console.Size = UDim2.fromOffset(w, h)
-	self.console.Position = UDim2.fromOffset(10, self._dh - Metrics.STATUS - h - 10)
+	self.console.Position = UDim2.fromOffset(10, self._dh - d.BOTTOM - d.STATUS - h - 10)
 	self.console.Visible = self._consoleOpen and not self._minimized
 end
 
@@ -2991,13 +3136,22 @@ function Window:_layoutChips()
 	if not self._phone then
 		return
 	end
-	local x = 12
+	local d = Metrics.dims(true)
+	local h = d.CHIP
+	local y = (d.CHIPS - h) / 2
+	local x = 10
 	for _, cat in ipairs(self._categories) do
 		local chip = cat._chip
 		if chip then
-			chip.Position = UDim2.fromOffset(x, 7)
-			chip.Size = UDim2.fromOffset(cat._chipWidth or 96, 44)
-			x = x + (cat._chipWidth or 96) + 8
+			local w = cat._chipWidth or 96
+			chip.Position = UDim2.fromOffset(x, y)
+			chip.Size = UDim2.fromOffset(w, h)
+			if cat._chipIcon then
+				pcall(function()
+					cat._chipIcon.Position = UDim2.fromOffset(10, (h - 13) / 2)
+				end)
+			end
+			x = x + w + 8
 		end
 	end
 	self.chipList.CanvasSize = UDim2.fromOffset(x + 8, 0)
@@ -3021,7 +3175,8 @@ function Window:_applyPosition(animate)
 		return
 	end
 	if self._phone then
-		self.win.Position = UDim2.new(0.5, 0, 1, -6)
+		-- Centred, so the window is never under the notch or off the bottom.
+		self.win.Position = UDim2.fromScale(0.5, 0.5)
 		self.shadow.Position = self.win.Position
 		return
 	end
@@ -3259,16 +3414,49 @@ function Window:_buildContent()
 	self:_makeResizable(self.resizeGrip)
 end
 
+function Metrics.columns(width, pad, gap)
+	local inner = math.max(width - pad * 2, 1)
+	if inner >= Metrics.MIN_CARD_W * 2 + gap then
+		return 2, (inner - gap) / 2
+	end
+	return 1, inner
+end
+
 function Window:_stackPage(category)
 	if not category or not category._page then
 		return 0
 	end
 	local page = category._page
-	local y = Metrics.PAD
-	for _, card in ipairs(category._cards or {}) do
-		card.Frame.Position = UDim2.fromOffset(Metrics.PAD, y)
-		card.Frame.Size = UDim2.new(1, -Metrics.PAD * 2, 0, card._h)
-		y = y + card._h + Metrics.CARD_GAP
+	local d = Metrics.dims(self._phone)
+	local width = self._dw
+	if self._geom and self._geom.blocks and self._geom.blocks.content then
+		width = self._geom.blocks.content.w
+	end
+	local cols, colW = 1, math.max(width - d.PAD * 2, 1)
+	if self._phone then
+		-- One column unless the content is wide enough for two cards.
+		cols, colW = Metrics.columns(width, d.PAD, d.CARD_GAP)
+	end
+	local cards = category._cards or {}
+	local y = d.PAD
+	local rowH = 0
+	for i, card in ipairs(cards) do
+		local col = 0
+		if cols == 2 then
+			col = (i - 1) % 2
+		end
+		card.Frame.Position = UDim2.fromOffset(d.PAD + col * (colW + d.CARD_GAP), y)
+		card.Frame.Size = UDim2.fromOffset(colW, card._h)
+		if card._h > rowH then
+			rowH = card._h
+		end
+		if cols == 1 or i % cols == 0 then
+			y = y + rowH + d.CARD_GAP
+			rowH = 0
+		end
+	end
+	if cols == 2 and #cards % 2 == 1 then
+		y = y + rowH + d.CARD_GAP
 	end
 	local total = y
 	-- page is a Frame: only Size exists here. The outer Content
@@ -6134,7 +6322,10 @@ function Window:SetVisible(state)
 		self.win.Visible = state
 	end
 	if self.shadow then
-		self.shadow.Visible = state
+		if self._phone == nil then
+			self._phone = Metrics.isPhone(Metrics.viewport())
+		end
+		self.shadow.Visible = state and not self._phone
 	end
 	if self.blur then
 		pcall(function()
@@ -6198,6 +6389,7 @@ function Window:CheckOverlaps(vp)
 		vp = Vector2.new(vp.X, vp.Y or 0)
 	end
 	local geom = Metrics.geometry(self._dw, self._dh, vp)
+	local d = Metrics.dims(self._phone)
 	local b = geom.blocks
 	local rects = {}
 	local overlaps = {}
@@ -6233,30 +6425,47 @@ function Window:CheckOverlaps(vp)
 		end
 	end
 
+	-- Every block must sit inside the window.
+	for _, block in ipairs(blocks) do
+		if block.x < -0.5 or block.y < -0.5 or block.x + block.w > geom.dw + 0.5 or block.y + block.h > geom.dh + 0.5 then
+			table.insert(overlaps, block.name .. " is outside the window")
+		end
+	end
+
 	local activeCat = self._active
 	if activeCat and activeCat._page then
-		local y = Metrics.PAD
-		local previous = nil
-		for _, card in ipairs(activeCat._cards or {}) do
-			local cardRect = add(Metrics.rect("Card[" .. tostring(card.Title) .. "]", b.content.x + Metrics.PAD, b.content.y + y, b.content.w - Metrics.PAD * 2, card._h))
+		local cards = activeCat._cards or {}
+		local cols, colW = 1, math.max(b.content.w - d.PAD * 2, 1)
+		if self._phone then
+			cols, colW = Metrics.columns(b.content.w, d.PAD, d.CARD_GAP)
+		end
+		local y = d.PAD
+		local rowH = 0
+		local cardRects = {}
+		for i, card in ipairs(cards) do
+			local col = 0
+			if cols == 2 then
+				col = (i - 1) % 2
+			end
+			local cardRect = add(Metrics.rect("Card[" .. tostring(card.Title) .. "]", b.content.x + d.PAD + col * (colW + d.CARD_GAP), b.content.y + y, colW, card._h))
 			-- Cards scroll inside Content, so only the width and the start row
 			-- must sit inside the content box. A card below the fold is clipped
 			-- by the ScrollingFrame, not drawn over the status bar.
-			if cardRect.x < b.content.x or cardRect.x + cardRect.w > b.content.x + b.content.w then
+			if cardRect.x < b.content.x or cardRect.x + cardRect.w > b.content.x + b.content.w + 0.5 then
 				table.insert(overlaps, cardRect.name .. " is outside Content width")
 			end
-			if cardRect.y < b.content.y + Metrics.PAD then
+			if cardRect.y < b.content.y + d.PAD then
 				table.insert(overlaps, cardRect.name .. " starts above Content")
 			end
-			if previous then
-				clash(previous, cardRect)
+			for _, other in ipairs(cardRects) do
+				clash(other, cardRect)
 			end
-			previous = cardRect
+			table.insert(cardRects, cardRect)
 
 			local rowPrevious = nil
 			for _, row in ipairs(card._rows) do
 				local rowY = cardRect.y + row.frame.Position.Y.Offset
-				local rowRect = add(Metrics.rect("Row", cardRect.x + Metrics.CARD_PAD, rowY, cardRect.w - Metrics.CARD_PAD * 2, row.h))
+				local rowRect = add(Metrics.rect("Row", cardRect.x + d.CARD_PAD, rowY, cardRect.w - d.CARD_PAD * 2, row.h))
 				if rowRect.x < cardRect.x or rowRect.x + rowRect.w > cardRect.x + cardRect.w then
 					table.insert(overlaps, "Row wider than " .. cardRect.name)
 				end
@@ -6268,14 +6477,19 @@ function Window:CheckOverlaps(vp)
 				end
 				rowPrevious = rowRect
 			end
-			y = y + card._h + Metrics.CARD_GAP
+			if card._h > rowH then
+				rowH = card._h
+			end
+			if cols == 1 or i % cols == 0 then
+				y = y + rowH + d.CARD_GAP
+				rowH = 0
+			end
 		end
 	end
 
-	local statusY = geom.dh - Metrics.STATUS
 	local statusPrevious = nil
 	for _, item in ipairs(self:_statusRectsFor(geom.dw, geom.phone)) do
-		local rect = add(Metrics.rect(item.name, item.x, statusY, item.w, Metrics.STATUS))
+		local rect = add(Metrics.rect(item.name, item.x, b.status.y, item.w, b.status.h))
 		if rect.x < 0 or rect.x + rect.w > geom.dw then
 			table.insert(overlaps, item.name .. " is outside StatusBar")
 		end
@@ -6293,9 +6507,109 @@ function Window:CheckOverlaps(vp)
 	return overlaps
 end
 
+function Window:CheckPhoneFit(vp)
+	if type(vp) == "table" and vp.X then
+		vp = Vector2.new(vp.X, vp.Y or 0)
+	end
+	if not vp then
+		vp = Metrics.viewport()
+	end
+	local problems = {}
+	local previous = Metrics._vpOverride
+	Metrics._vpOverride = vp
+	local ok, err = pcall(function()
+		self:_applyLayout()
+	end)
+	if not ok then
+		Metrics._vpOverride = previous
+		table.insert(problems, "layout failed: " .. tostring(err))
+		return problems
+	end
+
+	local d = Metrics.dims(true)
+	local scale = math.max(self._scale, 0.01)
+	local winH = (self._minimized and d.HEADER or self._dh) * scale
+	local winW = self._dw * scale
+	local x0 = (vp.X - winW) / 2
+	local y0 = (vp.Y - winH) / 2
+	local margin = Metrics.PHONE_MARGIN
+	if x0 < margin - 0.5 or y0 < margin - 0.5 or x0 + winW > vp.X - margin + 0.5 or y0 + winH > vp.Y - margin + 0.5 then
+		table.insert(problems, string.format("window %.0fx%.0f at %.1f,%.1f does not fit %dx%d with %d px margin", winW, winH, x0, y0, vp.X, vp.Y, margin))
+	end
+
+	local b = self._geom.blocks
+	for _, block in ipairs({ b.header, b.chips, b.content, b.status }) do
+		if block then
+			if block.x < -0.5 or block.y < -0.5 or block.x + block.w > self._dw + 0.5 or block.y + block.h > self._dh + 0.5 then
+				table.insert(problems, string.format("%s (%d,%d %dx%d) is outside the window", block.name, block.x, block.y, block.w, block.h))
+			end
+		end
+	end
+	if b.header.y < d.TOP - 0.5 then
+		table.insert(problems, "header is under the notch space")
+	end
+	if b.status.y + b.status.h > self._dh - d.BOTTOM + 0.5 then
+		table.insert(problems, "status bar is under the home bar space")
+	end
+	if b.content.y + b.content.h > b.status.y + 0.5 then
+		table.insert(problems, "content runs into the status bar")
+	end
+
+	-- Text on screen must stay readable (11 px) and never oversized (15 px).
+	local function shown(item)
+		local node = item
+		while node and node ~= self.gui do
+			local visible = true
+			pcall(function()
+				visible = node.Visible
+			end)
+			if visible == false then
+				return false
+			end
+			node = node.Parent
+		end
+		return true
+	end
+	local okList, list = pcall(function()
+		return self.gui:GetDescendants()
+	end)
+	if okList and list then
+		for _, item in ipairs(list) do
+			local isText = false
+			pcall(function()
+				isText = item:IsA("TextLabel") or item:IsA("TextButton") or item:IsA("TextBox")
+			end)
+			local caption = tostring(item.Text or "")
+			if isText and shown(item) and caption ~= "" then
+				local px = (tonumber(item.TextSize) or 0) * scale
+				if px < 11 - 0.01 or px > 15 + 0.01 then
+					table.insert(problems, string.format("text '%s' is %.1f px on screen", tostring(item.Text), px))
+				end
+			end
+		end
+	end
+
+	Metrics._vpOverride = previous
+	pcall(function()
+		self:_applyLayout()
+	end)
+
+	print(string.format("[FightSchoolUI] Phone %dx%d: scale %.3f, window %.0fx%.0f, %d problems", Util.round(vp.X), Util.round(vp.Y), scale, winW, winH, #problems))
+	for _, message in ipairs(problems) do
+		print("  ! " .. message)
+	end
+	self._lastPhoneCheck = problems
+	return problems
+end
+
 function Window:_selfCheck()
 	for _, size in ipairs({ { 1280, 591 }, { 1920, 1080 }, { 1024, 768 }, { 375, 667 } }) do
 		self:CheckOverlaps(Vector2.new(size[1], size[2]))
+	end
+	if self._phone then
+		for _, size in ipairs({ { 390, 844 }, { 393, 852 }, { 375, 667 } }) do
+			self:CheckPhoneFit(Vector2.new(size[1], size[2]))
+		end
 	end
 end
 

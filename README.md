@@ -14,7 +14,6 @@ external files.
 | --- | --- |
 | `DeltaUI.lua` | The whole library, one file. No dependencies. |
 | `FightInASchool.lua` | Example menu with the game features from the spec. |
-| `DeltaReplica.lua` | Copy of the new Delta window (v2.748.1527). Tabbed editor, console, settings. |
 | `README.md` | This page. |
 
 ## Run it in Delta
@@ -42,7 +41,6 @@ Raw files on branch `main`:
 
 - https://raw.githubusercontent.com/bubothy/fight-in-a-school-delta-ui/main/DeltaUI.lua
 - https://raw.githubusercontent.com/bubothy/fight-in-a-school-delta-ui/main/FightInASchool.lua
-- https://raw.githubusercontent.com/bubothy/fight-in-a-school-delta-ui/main/DeltaReplica.lua
 
 `FightInASchool.lua` reads `DeltaUI.lua` from that same URL. If you replace a
 file on GitHub, wait a minute for the raw cache, or add `?v=2` to the link.
@@ -55,44 +53,20 @@ Run the script a second time. The library removes the old window with the same
 ## Phone use
 
 - The library checks `UserInputService.TouchEnabled`.
-- The window fits the viewport and is scaled down when the screen is small.
-- Touch targets are at least 44 px.
-- Drag the window by its top bar.
+- The window is the screen minus a 6 px margin on each side. It is centred, so
+  it never starts under the notch or ends off the screen.
+- The phone layout is one column: a 46 px header, a 46 px category row that
+  scrolls left to right, one content column and a 24 px status bar.
+- Rows are 40 px high with 4 px gaps. The close button is at least 34 px.
+- Text stays between 11 and 15 px on screen, so it stays readable without
+  making the rows grow.
+- 8 px inside the top and 12 px inside the bottom keep buttons clear of the
+  notch and the home bar.
+- Drag the window by its top bar. There is no resize grip on a phone.
 - Tap the round **Δ** button to show or hide the menu. It stays on screen when
   the menu is hidden. On a phone it sits at the bottom left, away from the
   window buttons.
 - Every list scrolls with a finger.
-
-## Delta replica (`DeltaReplica.lua`)
-
-A separate file. It does not use or change `DeltaUI.lua`. It copies the new
-Delta window (v2.748.1527, released 1 December 2026): the floating top row, the
-tabbed code editor with a line gutter, the console, gamepad, cloud and settings
-panels, and the side rail that collapses the UI.
-
-Load it with one line:
-
-```lua
-loadstring(game:HttpGet("https://raw.githubusercontent.com/bubothy/fight-in-a-school-delta-ui/main/DeltaReplica.lua"))()
-```
-
-The window opens at once. It does not need `DeltaUI.lua`.
-
-- **Execute** runs the editor code with `loadstring` in a `pcall`. A bad script
-  puts the error in the console strip and in the Console panel. It does not
-  crash.
-- **Clear** empties the editor. **Paste** and **Execute clipboard** read
-  `getclipboard`. If your executor has no such function, you get a clear
-  message instead.
-- The gear panel has a working theme switch (blue or violet) and a UI scale
-  switch (100% or 90%).
-- RightShift, the top X, or the rail chevron collapses the window to the round
-  button. The button brings it back.
-- Running it a second time removes the old window first.
-- Tabs add with the document-plus button at the top right or on the rail. Each
-  tab keeps its own code. The X on the blue tab closes it.
-- The line gutter follows the line count as you type, and it scrolls with the
-  code.
 
 ## API
 
@@ -230,5 +204,3 @@ can be visible to other players or to the game's anti-cheat.
 - Config files are JSON, written to `ConfigFolder/name.json`. Colors and keys are
   stored as tagged values. Unknown flags on load are counted and skipped.
 - Theme changes repaint bound colors and icons in place. No element is rebuilt.
-- `DeltaReplica.lua` is independent. It builds its own ScreenGui, its own
-  blur, and its own loops, and removes them in `Destroy`.
