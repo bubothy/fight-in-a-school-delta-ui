@@ -6,7 +6,7 @@
 local ROOT = "https://raw.githubusercontent.com/bubothy/fight-in-a-school-delta-ui/main/"
 local BASE = ROOT .. "hub/part"
 local PARTS = 9
-local SIZES = { 6993, 6997, 6982, 6997, 6991, 6993, 6943, 6982, 2549 }
+local SIZES = { 6986, 6997, 6982, 6997, 6991, 6993, 6943, 6982, 2549 }
 local stamp = tostring(os.time())
 local pieces = {}
 
