@@ -22,8 +22,8 @@
 ]]
 
 local GAME_ID = 17698425045
-local SCRIPT_VERSION = "1.3.0"
-local CACHE_VERSION = "2.0"
+local SCRIPT_VERSION = "1.4.0"
+local CACHE_VERSION = "2.1"
 local LIBRARY_URL = "https://raw.githubusercontent.com/bubothy/fight-in-a-school-delta-ui/main/FightSchoolUI.lua"
 local ENV = (getgenv and getgenv()) or _G
 
@@ -3662,6 +3662,31 @@ function Script.ReportBuildError(where, err)
 		pcall(function()
 			Script.Win:Log("[Build] " .. where .. ": " .. text, "error")
 		end)
+	else
+		Script.QueueLog("[Build] " .. where .. ": " .. text, "error")
+	end
+end
+
+Script.PendingLogs = {}
+
+function Script.QueueLog(text, level)
+	table.insert(Script.PendingLogs, { Text = tostring(text), Level = level or "info" })
+	while #Script.PendingLogs > 400 do
+		table.remove(Script.PendingLogs, 1)
+	end
+end
+
+function Script.FlushPendingLogs()
+	local win = Script.Win
+	if not win then
+		return
+	end
+	local pending = Script.PendingLogs
+	Script.PendingLogs = {}
+	for _, entry in ipairs(pending) do
+		pcall(function()
+			win:Log(entry.Text, entry.Level)
+		end)
 	end
 end
 
@@ -3758,18 +3783,15 @@ local function Main()
 	end
 
 	local Win = Script.Win
-
 	local diagnosticsCard = nil
-	pcall(function()
-		local settingsCategory = Win:GetCategory("Settings")
-		if settingsCategory then
-			diagnosticsCard = settingsCategory:CreateCard({
-				Title = "Diagnostics",
-				Desc = "Card counts for every category and every error caught while the hub was built.",
-			})
-			Script._diagnostics = diagnosticsCard
-		end
-	end)
+
+	-- Copy anything logged before the window existed into the console.
+	Script.FlushPendingLogs()
+
+	-- A rotation or a resize changes the card columns, so print the counts again.
+	Win.OnModeChange = function()
+		Script.LogDiagnostics(false)
+	end
 
 	Win:Log("FIAS HUB " .. SCRIPT_VERSION .. " for game " .. tostring(GAME_ID), "info")
 	Win:Log("Remote index: " .. tostring(#Game.remotes) .. " remotes found", "info")
@@ -4100,7 +4122,7 @@ local function Main()
 			Text = "FIAS HUB " .. SCRIPT_VERSION
 				.. "\nTargets game build 17698425045 (Fight In A School)."
 				.. "\nSome features fall back as unavailable when this build lacks the remote or value."
-				.. "\nInterface: FightSchoolUI v2.0. Credit: bubothy",
+				.. "\nInterface: FightSchoolUI v2.1. Credit: bubothy",
 			Height = 86,
 		})
 	end
@@ -4158,7 +4180,33 @@ local function Main()
 		end
 	end
 
-	function Script.RebuildCategory(name)
+	-- One short console line per category, one per error, then the total.
+function Script.LogDiagnostics(openConsole)
+	local win = Script.Win
+	if not win then
+		return
+	end
+	local counts, totalCards, totalRows = Script.CategoryCounts()
+	for _, cat in ipairs(win._categories or {}) do
+		local c = counts[cat.Name] or { Cards = 0, Rows = 0 }
+		win:Log("Diagnostics " .. cat.Name .. ": " .. c.Cards .. " cards, " .. c.Rows .. " rows", "info")
+	end
+	win:Log("Diagnostics total: " .. totalCards .. " cards", "info")
+	if #Script.BuildErrors == 0 then
+		win:Log("Diagnostics errors: 0", "info")
+	else
+		for _, entry in ipairs(Script.BuildErrors) do
+			win:Log("Diagnostics error (" .. tostring(entry.Where) .. "): " .. tostring(entry.Text), "error")
+		end
+	end
+	if openConsole and #Script.BuildErrors > 0 then
+		pcall(function()
+			win:ToggleConsole(true)
+		end)
+	end
+end
+
+function Script.RebuildCategory(name)
 		local win = Script.Win
 		if not win then
 			return "No window"
@@ -4207,9 +4255,22 @@ local function Main()
 			win:Log(text, #Script.BuildErrors > before and "error" or "info")
 		end)
 		Script.RefreshDiagnostics()
+		Script.LogDiagnostics(false)
 		return text
 	end
 
+	-- Diagnostics sits at the bottom of Settings: on a phone the top of the
+	-- window is under the game's own touch buttons.
+	pcall(function()
+		local settingsCategory = Win:GetCategory("Settings")
+		if settingsCategory then
+			diagnosticsCard = settingsCategory:CreateCard({
+				Title = "Diagnostics",
+				Desc = "Console lines, card counts and any error caught during the build.",
+			})
+			Script._diagnostics = diagnosticsCard
+		end
+	end)
 	if diagnosticsCard then
 		pcall(function()
 			local countsLabel = diagnosticsCard:Label({ Text = Script.CountText(), Height = 150 })
@@ -4237,6 +4298,30 @@ local function Main()
 					})
 				end,
 			})
+			diagnosticsCard:Button({
+				Name = "Copy console",
+				Callback = function()
+					local clip = ENV.setclipboard or setclipboard
+					if type(clip) ~= "function" then
+						Win:Notify({ Title = "Console", Content = "No setclipboard in this executor", Type = "warn" })
+						return
+					end
+					local ok = pcall(clip, Win:ConsoleText())
+					Win:Notify({
+						Title = "Console",
+						Content = ok and "Console copied" or "The clipboard refused the text",
+						Type = ok and "success" or "warn",
+					})
+				end,
+			})
+			diagnosticsCard:Button({
+				Name = "Console",
+				Primary = true,
+				Callback = function()
+					Script.LogDiagnostics(false)
+					Win:ToggleConsole(true)
+				end,
+			})
 			local names = {}
 			for _, cat in ipairs(Win._categories) do
 				table.insert(names, cat.Name)
@@ -4258,6 +4343,8 @@ local function Main()
 			})
 		end)
 	end
+
+	Script.LogDiagnostics(true)
 
 	if #Script.BuildErrors > 0 then
 		local first = Script.BuildErrors[1]

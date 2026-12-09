@@ -228,17 +228,24 @@ game build`. No toggle stays on and quietly does nothing.
 
 ## Diagnostics
 
-Settings starts with a **Diagnostics** card. It lists the card count for every
-category, for example `Combat: 16 cards / 41 rows`, and the total. A category
-with no cards says `0 cards - nothing built`.
+The hub console gets the whole report at the end of every build, after a
+rotation and after every Rebuild, one short line each:
 
-Every card is built inside a fault trap. If one card fails, its error text and
-its step name go to this card, to the console panel and to the developer
-console. The hub keeps building the other cards. On start the first error also
-shows as a red notification, `Build error: ...`.
+```
+Diagnostics Combat: 16 cards, 41 rows
+Diagnostics total: 75 cards
+Diagnostics errors: 0
+```
 
-**Copy report** copies the counts and the errors. **Rebuild** clears the cards
-of the chosen category and builds them again with the trap on.
+With a build error the console opens by itself, so the reason is on screen
+without a tap. The panel holds 200 lines at 11 px, scrolls to the newest line
+when it opens and has its own 40 px close button.
+
+**Settings -> Diagnostics**, at the bottom of Settings, has **Copy report**,
+**Copy console**, **Console** and **Rebuild** buttons as a backup.
+
+A log line written before the console exists is queued and flushed when the
+console is made, so no line is lost.
 
 ## Read this before you use the features
 

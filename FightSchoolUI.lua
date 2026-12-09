@@ -67,7 +67,7 @@
 ]]
 
 local ENV = (getgenv and getgenv()) or _G
-local VERSION = "2.0"
+local VERSION = "2.1"
 
 do -- Remove the previous run before it can fight with the new one.
 	local ok, old = pcall(function()
@@ -2894,6 +2894,9 @@ function Window:_buildStatus()
 	}
 end
 
+-- One console line is 16 design px, so 11 px text stays readable on a phone.
+local CONSOLE_LINE = 16
+
 function Window:_buildConsole()
 	self.console = Util.new("Frame", {
 		Name = "ConsolePanel",
@@ -2923,11 +2926,11 @@ function Window:_buildConsole()
 		BackgroundColor3 = Theme.Raised,
 		BackgroundTransparency = 0.2,
 		BorderSizePixel = 0,
-		Position = UDim2.new(1, -72, 0, 8),
-		Size = UDim2.fromOffset(48, 18),
+		Position = UDim2.new(1, -104, 0, 12),
+		Size = UDim2.fromOffset(52, 24),
 		Text = "Clear",
 		TextColor3 = Theme.Sub,
-		TextSize = 10,
+		TextSize = 11,
 		Font = Theme.FontMed,
 		AutoButtonColor = false,
 		ZIndex = 42,
@@ -2943,13 +2946,13 @@ function Window:_buildConsole()
 		Name = "ConsoleClose",
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
-		Position = UDim2.new(1, -22, 0, 6),
-		Size = UDim2.fromOffset(16, 16),
+		Position = UDim2.new(1, -44, 0, 4),
+		Size = UDim2.fromOffset(40, 40),
 		Text = "",
 		AutoButtonColor = false,
 		ZIndex = 42,
 	}, self.console)
-	Icons.draw(close, "close", 10, Theme.Sub).Position = UDim2.fromOffset(3, 3)
+	Icons.draw(close, "close", 16, Theme.Sub).Position = UDim2.fromOffset(12, 12)
 	close.MouseButton1Click:Connect(function()
 		if not self._dead then
 			self:ToggleConsole(false)
@@ -2961,8 +2964,10 @@ function Window:_buildConsole()
 		BackgroundColor3 = Theme.Sunken,
 		BackgroundTransparency = 0.3,
 		BorderSizePixel = 0,
-		Position = UDim2.fromOffset(10, 32),
-		Size = UDim2.new(1, -20, 1, -42),
+		Position = UDim2.fromOffset(10, 50),
+		Size = UDim2.new(1, -20, 1, -60),
+		ScrollingEnabled = true,
+		ElasticBehavior = Enum.ElasticBehavior.WhenScrollable,
 		CanvasSize = UDim2.fromOffset(0, 0),
 		ScrollBarThickness = 3,
 		ScrollBarImageColor3 = Theme.Sub,
@@ -2971,6 +2976,7 @@ function Window:_buildConsole()
 		ZIndex = 41,
 	}, self.console)
 	Util.corner(self.consoleList, 6)
+	self:_flushLogs()
 end
 
 function Window:_buildToasts()
@@ -3179,6 +3185,15 @@ end
 -- Layout, dragging and resizing
 -- ==========================================================================
 
+function Window:FireModeChanged()
+	if type(self.OnModeChange) == "function" then
+		local ok, err = pcall(self.OnModeChange, self._mode)
+		if not ok then
+			warnErr("OnModeChange", err)
+		end
+	end
+end
+
 function Window:_applyLayout()
 	if self._dead or not self.win or self._layingOut then
 		return
@@ -3375,9 +3390,12 @@ function Window:_fitMeasured()
 	local w, h = self:_windowOnScreen()
 	self._fitOK = (w <= screen.X - margin + 0.5 and h <= screen.Y - margin + 0.5)
 	self._fitting = false
-	if self._needsModeLog and not Metrics._vpOverride then
+	if self._needsModeLog then
 		self._needsModeLog = false
-		self:_logMode()
+		if not Metrics._vpOverride then
+			self:_logMode()
+		end
+		self:FireModeChanged()
 	end
 end
 
@@ -3590,15 +3608,18 @@ function Window:_layoutHeader()
 	local d = Metrics.dims(self._mode)
 	local side = (self._geom and self._geom.side) or 0
 	local landscape = self._mode == "landscape"
+	-- The game puts its own buttons in the top corners on a phone. Drop the
+	-- header controls 8 px in landscape so they are not under them.
+	local drop = landscape and 8 or 0
 	local logoSize = landscape and 22 or 28
 	if self.logo then
 		self.logo.Size = UDim2.fromOffset(logoSize, logoSize)
-		self.logo.Position = UDim2.fromOffset(landscape and 10 or 14, d.TOP + (d.HEADER - logoSize) / 2)
+		self.logo.Position = UDim2.fromOffset(landscape and 10 or 14, d.TOP + (d.HEADER - logoSize) / 2 + drop)
 	end
 	if landscape then
 		-- 32 px buttons, never under 30 px on screen, and clear of the edges.
 		local bw = Util.clamp(math.max(d.HDR_BTN, 30 / math.max(self._scale or 1, 0.01)), 30, d.HEADER - 4)
-		local by = d.TOP + (d.HEADER - bw) / 2
+		local by = d.TOP + (d.HEADER - bw) / 2 + drop
 		local closeX = -8 - bw
 		self.closeButton.Size = UDim2.fromOffset(bw, bw)
 		self.closeButton.Position = UDim2.new(1, closeX, 0, by)
@@ -3608,8 +3629,8 @@ function Window:_layoutHeader()
 		centerButtonIcon(self.minButton, bw, 13)
 		self.titleLabel.TextSize = 12
 		self.titleLabel.Size = UDim2.fromOffset(56, 16)
-		self.titleLabel.Position = UDim2.fromOffset(38, d.TOP + (d.HEADER - 16) / 2)
-		self.searchBox.Position = UDim2.fromOffset(100, d.TOP + (d.HEADER - 26) / 2)
+		self.titleLabel.Position = UDim2.fromOffset(38, d.TOP + (d.HEADER - 16) / 2 + drop)
+		self.searchBox.Position = UDim2.fromOffset(100, d.TOP + (d.HEADER - 26) / 2 + drop)
 		self.searchBox.Size = UDim2.fromOffset(math.max(dw - side * 2 + closeX - 6 - bw - 8 - 100, 90), 26)
 		self.searchInput.PlaceholderText = "Search"
 	elseif self._phone then
@@ -3707,10 +3728,10 @@ function Window:_layoutConsole()
 	end
 	local d = Metrics.dims(self._mode)
 	local side = (self._geom and self._geom.side) or 0
-	local w = math.max(self._dw - side * 2 - 20, 120)
+	local w = math.min(math.max(self._dw - side * 2 - 20, 120), math.max(self._dw - 20, 120))
 	-- Never taller than the room between the header and the status bar.
 	local room = self._dh - d.TOP - d.HEADER - d.BOTTOM - d.STATUS - 20
-	local h = math.min(164, math.max(room, 80))
+	local h = math.min(190, math.max(room, 80))
 	self.console.Size = UDim2.fromOffset(w, h)
 	self.console.Position = UDim2.fromOffset(10 + side, self._dh - d.BOTTOM - d.STATUS - h - 10)
 	self.console.Visible = self._consoleOpen and not self._minimized
@@ -4096,7 +4117,7 @@ function Window:_stackPage(category)
 		cols, colW = Metrics.columns(width, d.PAD, d.CARD_GAP)
 	end
 	local cards = category._cards or {}
-	local y = d.PAD
+	local y = d.PAD + ((self._mode == "landscape") and 8 or 0)
 	local rowH = 0
 	for i, card in ipairs(cards) do
 		local col = 0
@@ -4779,7 +4800,7 @@ function Window:_scrollConsole()
 		return
 	end
 	pcall(function()
-		self.consoleList.CanvasPosition = Vector2.new(0, math.max(0, #self._logLines * 15 - self.consoleList.AbsoluteSize.Y))
+		self.consoleList.CanvasPosition = Vector2.new(0, math.max(0, #self._logLines * CONSOLE_LINE - self.consoleList.AbsoluteSize.Y))
 	end)
 end
 
@@ -4791,11 +4812,22 @@ function Window:Log(text, level)
 		level = "info"
 	end
 	level = string.lower(level)
-	local stamp = os.date("%H:%M:%S")
-	local line = { text = "[" .. stamp .. "] " .. tostring(text), level = level }
-	table.insert(self._logLines, line)
+	local line = { text = "[" .. os.date("%H:%M:%S") .. "] " .. tostring(text), level = level }
+	if not self.consoleList then
+		-- The console is not made yet: hold the line, do not drop it.
+		self._pendingLogs = self._pendingLogs or {}
+		table.insert(self._pendingLogs, line)
+		while #self._pendingLogs > 200 do
+			table.remove(self._pendingLogs, 1)
+		end
+		return
+	end
+	self:_appendLog(line)
+end
 
-	if #self._logLines > 200 then
+function Window:_appendLog(line)
+	table.insert(self._logLines, line)
+	while #self._logLines > 200 do
 		local removed = table.remove(self._logLines, 1)
 		if removed and removed.label then
 			pcall(function()
@@ -4803,40 +4835,55 @@ function Window:Log(text, level)
 			end)
 		end
 	end
-	while #self._logLines > 200 do
-		table.remove(self._logLines, 1)
-	end
 
 	if self.consoleList then
 		local label = Util.titleLabel(self.consoleList, {
 			Name = "LogLine",
 			Text = line.text,
-			TextSize = 10,
-			TextColor3 = TOAST_COLORS[level] or Theme.Sub,
-			Position = UDim2.fromOffset(6, (#self._logLines - 1) * 15),
-			Size = UDim2.new(1, -12, 0, 15),
+			TextSize = 11,
+			TextColor3 = TOAST_COLORS[line.level] or Theme.Sub,
+			Position = UDim2.fromOffset(6, (#self._logLines - 1) * CONSOLE_LINE),
+			Size = UDim2.new(1, -12, 0, CONSOLE_LINE),
 			TextXAlignment = Enum.TextXAlignment.Left,
 			TextTruncate = Enum.TextTruncate.AtEnd,
 			ZIndex = 42,
 		})
 		line.label = label
-		-- Keep the label list in step with the 200 line cap.
-		local labels = {}
-		for _, entry in ipairs(self._logLines) do
+		for index, entry in ipairs(self._logLines) do
 			if entry.label then
-				table.insert(labels, entry.label)
+				entry.label.Position = UDim2.fromOffset(6, (index - 1) * CONSOLE_LINE)
 			end
 		end
-		for index, item in ipairs(labels) do
-			item.Position = UDim2.fromOffset(6, (index - 1) * 15)
-		end
-		self.consoleList.CanvasSize = UDim2.fromOffset(0, #self._logLines * 15 + 8)
+		self.consoleList.CanvasSize = UDim2.fromOffset(0, #self._logLines * CONSOLE_LINE + 8)
 	end
 	self:_scrollConsole()
 end
 
+function Window:_flushLogs()
+	if not self.consoleList then
+		return
+	end
+	local pending = self._pendingLogs
+	self._pendingLogs = {}
+	for _, line in ipairs(pending or {}) do
+		self:_appendLog(line)
+	end
+end
+
+function Window:ConsoleText()
+	local lines = {}
+	for _, entry in ipairs(self._logLines) do
+		table.insert(lines, entry.text)
+	end
+	for _, entry in ipairs(self._pendingLogs or {}) do
+		table.insert(lines, entry.text)
+	end
+	return table.concat(lines, "\n")
+end
+
 function Window:ClearConsole()
 	self._logLines = {}
+	self._pendingLogs = {}
 	if self.consoleList then
 		for _, child in ipairs(self.consoleList:GetChildren()) do
 			pcall(function()
