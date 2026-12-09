@@ -67,7 +67,7 @@
 ]]
 
 local ENV = (getgenv and getgenv()) or _G
-local VERSION = "1.2"
+local VERSION = "1.3"
 
 do -- Remove the previous run before it can fight with the new one.
 	local ok, old = pcall(function()
@@ -852,6 +852,30 @@ function Window:_buildHeader()
 	end)
 
 	self:_makeDraggable(self.header)
+
+	-- Avatar lives in the header so it never floats over the content area.
+	self.avatar = Util.new("ImageLabel", {
+		Name = "Avatar",
+		BackgroundColor3 = Theme.Raised,
+		BorderSizePixel = 0,
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -84, 0, 12),
+		Size = UDim2.fromOffset(28, 28),
+		Image = "",
+		ZIndex = 12,
+	}, self.header)
+	Util.corner(self.avatar, 14)
+	Util.stroke(self.avatar, Theme.Accent, 1, 0.55)
+	self.avatarLetter = Util.titleLabel(self.avatar, {
+		Name = "AvatarLetter",
+		Text = "?",
+		Font = Theme.FontBold,
+		TextSize = 12,
+		TextColor3 = Theme.Text,
+		Size = UDim2.fromScale(1, 1),
+		TextXAlignment = Enum.TextXAlignment.Center,
+		ZIndex = 13,
+	})
 end
 
 function Window:_headerButton(name, iconName, _unused)
@@ -895,35 +919,13 @@ function Window:_buildSidebar()
 		ZIndex = 6,
 	}, self.win)
 
-	self.avatar = Util.new("ImageLabel", {
-		Name = "Avatar",
-		BackgroundColor3 = Theme.Raised,
-		BorderSizePixel = 0,
-		Position = UDim2.fromOffset(14, 14),
-		Size = UDim2.fromOffset(38, 38),
-		Image = "",
-		ZIndex = 7,
-	}, self.sidebar)
-	Util.corner(self.avatar, 19)
-	Util.stroke(self.avatar, Theme.Accent, 1, 0.55)
-	self.avatarLetter = Util.titleLabel(self.avatar, {
-		Name = "AvatarLetter",
-		Text = "?",
-		Font = Theme.FontBold,
-		TextSize = 16,
-		TextColor3 = Theme.Text,
-		Size = UDim2.fromScale(1, 1),
-		TextXAlignment = Enum.TextXAlignment.Center,
-		ZIndex = 8,
-	})
-
 	self.playerLabel = Util.titleLabel(self.sidebar, {
 		Name = "PlayerName",
 		Text = self._playerName or (LP and LP.DisplayName) or (LP and LP.Name) or "Player",
 		Font = Theme.FontBold,
 		TextSize = 12,
-		Position = UDim2.fromOffset(60, 14),
-		Size = UDim2.fromOffset(100, 16),
+		Position = UDim2.fromOffset(14, 14),
+		Size = UDim2.new(1, -28, 0, 16),
 		ZIndex = 7,
 	})
 	self.playerSub = Util.titleLabel(self.sidebar, {
@@ -931,8 +933,8 @@ function Window:_buildSidebar()
 		Text = "Fight In A School",
 		TextSize = 10,
 		TextColor3 = Theme.Muted,
-		Position = UDim2.fromOffset(60, 31),
-		Size = UDim2.fromOffset(100, 14),
+		Position = UDim2.fromOffset(14, 31),
+		Size = UDim2.new(1, -28, 0, 14),
 		ZIndex = 7,
 	})
 
@@ -1444,8 +1446,8 @@ function Window:_layoutChips()
 		local chip = cat._chip
 		if chip then
 			chip.Position = UDim2.fromOffset(x, 7)
-			chip.Size = UDim2.fromOffset(chip._w or 96, 44)
-			x = x + (chip._w or 96) + 8
+			chip.Size = UDim2.fromOffset(cat._chipWidth or 96, 44)
+			x = x + (cat._chipWidth or 96) + 8
 		end
 	end
 	self.chipList.CanvasSize = UDim2.fromOffset(x + 8, 0)
@@ -1707,13 +1709,13 @@ function Window:_buildContent()
 	self:_makeResizable(self.resizeGrip)
 end
 
-function Window:_stackPage(page)
-	if not page then
+function Window:_stackPage(category)
+	if not category or not category._page then
 		return 0
 	end
+	local page = category._page
 	local y = Metrics.PAD
-	local cards = page._cards or {}
-	for _, card in ipairs(cards) do
+	for _, card in ipairs(category._cards or {}) do
 		card.Frame.Position = UDim2.fromOffset(Metrics.PAD, y)
 		card.Frame.Size = UDim2.new(1, -Metrics.PAD * 2, 0, card._h)
 		y = y + card._h + Metrics.CARD_GAP
@@ -1732,7 +1734,7 @@ function Window:_stackActivePage()
 	if self._search ~= "" and self._searchPage then
 		total = self:_stackSearch()
 	elseif self._active and self._active._page then
-		total = self:_stackPage(self._active._page)
+		total = self:_stackPage(self._active)
 	end
 	self.content.CanvasSize = UDim2.fromOffset(0, math.max(total, 1))
 end
@@ -1795,9 +1797,9 @@ function Card.new(category, opts)
 			ZIndex = 6,
 		})
 	end
-	table.insert(category._page._cards, self)
-	category._page._cardByCard = category._page._cardByCard or {}
-	category._page._cardByCard[self] = true
+	table.insert(category._cards, self)
+	category._cardByCard = category._cardByCard or {}
+	category._cardByCard[self] = true
 	self:_relayout()
 	return self
 end
@@ -3889,6 +3891,7 @@ function Window:_createCategory(name, icon)
 	cat.Name = name
 	cat.Icon = icon or "settings"
 
+	cat._cards = {}
 	cat._page = Util.new("Frame", {
 		Name = "Page_" .. name,
 		BackgroundTransparency = 1,
@@ -3897,7 +3900,6 @@ function Window:_createCategory(name, icon)
 		Visible = false,
 		ZIndex = 5,
 	}, self.content)
-	cat._page._cards = {}
 
 	local button = Util.new("TextButton", {
 		Name = "Category_" .. name,
@@ -3966,7 +3968,7 @@ function Window:_createCategory(name, icon)
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		ZIndex = 10,
 	})
-	chip._w = 30 + Util.measure(name, 11) + 16
+	cat._chipWidth = 30 + Util.measure(name, 11) + 16
 
 	local function choose()
 		if not self._dead then
@@ -4122,7 +4124,7 @@ function Window:_applySearch()
 		self:_clearSearchEntries()
 		self.searchPage.Visible = false
 		for _, cat in ipairs(self._categories) do
-			for _, card in ipairs(cat._page._cards) do
+			for _, card in ipairs(cat._cards) do
 				if card.Frame.Parent ~= cat._page then
 					card.Frame.Parent = cat._page
 				end
@@ -4137,7 +4139,7 @@ function Window:_applySearch()
 
 	for _, cat in ipairs(self._categories) do
 		cat._page.Visible = false
-		for _, card in ipairs(cat._page._cards) do
+		for _, card in ipairs(cat._cards) do
 			if card.Frame.Parent ~= cat._page then
 				card.Frame.Parent = cat._page
 			end
@@ -4150,7 +4152,7 @@ function Window:_applySearch()
 	for _, cat in ipairs(self._categories) do
 		local found = {}
 		local categoryMatch = string.find(string.lower(cat.Name), query, 1, true) ~= nil
-		for _, card in ipairs(cat._page._cards) do
+		for _, card in ipairs(cat._cards) do
 			if categoryMatch or card:_matches(query) then
 				table.insert(found, card)
 			end
@@ -4680,11 +4682,11 @@ function Window:CheckOverlaps(vp)
 		end
 	end
 
-	local page = self._active and self._active._page
-	if page then
+	local activeCat = self._active
+	if activeCat and activeCat._page then
 		local y = Metrics.PAD
 		local previous = nil
-		for _, card in ipairs(page._cards or {}) do
+		for _, card in ipairs(activeCat._cards or {}) do
 			local cardRect = add(Metrics.rect("Card[" .. tostring(card.Title) .. "]", b.content.x + Metrics.PAD, b.content.y + y, b.content.w - Metrics.PAD * 2, card._h))
 			-- Cards scroll inside Content, so only the width and the start row
 			-- must sit inside the content box. A card below the fold is clipped
