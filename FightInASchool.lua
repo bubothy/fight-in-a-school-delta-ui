@@ -711,7 +711,7 @@ local function setFeature(feature, enabled)
 		ctx:Cleanup()
 		if Script.Win then
 			Script.Win:Log("[FIAS] " .. feature.Name .. ": " .. tostring(ctx._unavailable), "warn")
-			Script.Win:Notify({ Title = feature.Name, Content = "Not available in this game build", Type = "warn" })
+			Script.Win:Notify({ Title = feature.Name, Content = ctx._unavailableToast or "Not available in this game build", Type = "warn" })
 			Script.Win:SetFlag(feature.Flag, false)
 		end
 	end
@@ -1974,9 +1974,6 @@ local function updateESP(ctx, opts)
 				textLabel.Text = table.concat(parts, "  ")
 			end
 		end
-		if drawing then
-			ctx:WarnOnce("drawing", "Drawing API detected; boxes and tracers need a per-frame renderer, so this build uses labels only")
-		end
 	end
 	if ctx.state.labels then
 		for character, label in pairs(ctx.state.labels) do
@@ -1992,38 +1989,313 @@ local function updateESP(ctx, opts)
 	end
 end
 
-define("Visuals", "Player ESP", {
-	Desc = "Name, health and distance above players. Boxes and tracers need the Drawing API.",
-	Options = {
-		{ type = "toggle", Name = "Name", Default = true },
-		{ type = "toggle", Name = "Health", Default = true },
-		{ type = "toggle", Name = "Distance", Default = true },
-		{ type = "toggle", Name = "Box", Default = true },
-		{ type = "toggle", Name = "Tracers", Default = true },
-		{ type = "toggle", Name = "Ignore friends", Default = true },
-	},
-	Start = function(ctx)
-		ctx.state.labels = {}
-		ctx:Every(0.5, function()
-			updateESP(ctx, {
-				players = true,
-				npcs = false,
-				ignoreFriends = ctx:Bool("Ignore friends", true),
-				name = ctx:Bool("Name", true),
-				health = ctx:Bool("Health", true),
-				distance = ctx:Bool("Distance", true),
-				color = Color3.fromRGB(255, 255, 255),
-			})
+-- Drawing based player ESP -------------------------------------------------
+
+local function espTargetColor(target)
+	local color = Color3.fromRGB(255, 255, 255)
+	pcall(function()
+		if target.player and target.player.TeamColor then
+			color = target.player.TeamColor.Color
+		end
+	end)
+	return color
+end
+
+local function espCameraBox(character)
+	local camera = Workspace.CurrentCamera
+	if not camera then
+		return nil
+	end
+	local viewport = camera.ViewportSize
+	local cf, size = nil, nil
+	pcall(function()
+		cf, size = character:GetBoundingBox()
+	end)
+	local corners = {}
+	if cf and size then
+		for sx = -1, 1, 2 do
+			for sy = -1, 1, 2 do
+				for sz = -1, 1, 2 do
+					table.insert(corners, cf * Vector3.new(size.X / 2 * sx, size.Y / 2 * sy, size.Z / 2 * sz))
+				end
+			end
+		end
+	else
+		local root = character:FindFirstChild("HumanoidRootPart")
+		if not root then
+			return nil
+		end
+		table.insert(corners, root.Position + Vector3.new(1, 2, 0))
+		table.insert(corners, root.Position + Vector3.new(-1, 2, 0))
+		table.insert(corners, root.Position + Vector3.new(1, -1, 0))
+		table.insert(corners, root.Position + Vector3.new(-1, -1, 0))
+	end
+	local minX, minY, maxX, maxY = nil, nil, nil, nil
+	local depthSeen = false
+	for _, world in ipairs(corners) do
+		local screen = nil
+		local onScreen = false
+		local ok = pcall(function()
+			screen, onScreen = camera:WorldToViewportPoint(world)
 		end)
-	end,
-	Stop = function(ctx)
-		if ctx.state.labels then
-			for _, label in pairs(ctx.state.labels) do
+		if ok and screen and screen.Z and screen.Z > 0 then
+			depthSeen = true
+			minX = minX and math.min(minX, screen.X) or screen.X
+			maxX = maxX and math.max(maxX, screen.X) or screen.X
+			minY = minY and math.min(minY, screen.Y) or screen.Y
+			maxY = maxY and math.max(maxY, screen.Y) or screen.Y
+		end
+	end
+	if not depthSeen or not minX then
+		return nil
+	end
+	local width = math.max(maxX - minX, 8)
+	local height = math.max(maxY - minY, 14)
+	if viewport then
+		if maxX < 0 or minY > viewport.Y or minX > viewport.X or maxY < 0 then
+			return nil
+		end
+	end
+	return minX, minY, width, height
+end
+
+local ESP_LINE_COUNT = 8
+
+local function newDrawingObject(kind)
+	local drawing = rawget(ENV, "Drawing")
+	if type(drawing) ~= "table" or type(drawing.new) ~= "function" then
+		return nil
+	end
+	local ok, object = pcall(function()
+		return drawing.new(kind)
+	end)
+	if ok then
+		return object
+	end
+	return nil
+end
+
+local function setDrawing(object, key, value)
+	if object then
+		pcall(function()
+			object[key] = value
+		end)
+	end
+end
+
+local function makeDrawingESP()
+	local objects = { lines = {} }
+	objects.box = newDrawingObject("Square")
+	objects.tracer = newDrawingObject("Line")
+	objects.name = newDrawingObject("Text")
+	objects.distance = newDrawingObject("Text")
+	objects.healthBg = newDrawingObject("Square")
+	objects.healthFill = newDrawingObject("Square")
+	for index = 1, ESP_LINE_COUNT do
+		objects.lines[index] = newDrawingObject("Line")
+	end
+	if not objects.box then
+		for _, object in pairs(objects) do
+			if type(object) == "table" and object.Remove then
 				pcall(function()
-					label:Destroy()
+					object:Remove()
 				end)
 			end
 		end
+		return nil
+	end
+	setDrawing(objects.box, "Thickness", 2)
+	setDrawing(objects.box, "Filled", false)
+	setDrawing(objects.box, "Transparency", 1)
+	setDrawing(objects.tracer, "Thickness", 1)
+	setDrawing(objects.tracer, "Transparency", 1)
+	setDrawing(objects.name, "Size", 13)
+	setDrawing(objects.name, "Center", true)
+	setDrawing(objects.name, "Outline", true)
+	setDrawing(objects.name, "OutlineColor", Color3.fromRGB(0, 0, 0))
+	setDrawing(objects.distance, "Size", 12)
+	setDrawing(objects.distance, "Center", true)
+	setDrawing(objects.distance, "Outline", true)
+	setDrawing(objects.healthBg, "Filled", true)
+	setDrawing(objects.healthBg, "Color", Color3.fromRGB(0, 0, 0))
+	setDrawing(objects.healthBg, "Transparency", 0.35)
+	setDrawing(objects.healthFill, "Filled", true)
+	for _, line in ipairs(objects.lines) do
+		setDrawing(line, "Thickness", 2)
+		setDrawing(line, "Transparency", 1)
+	end
+	local drawing = rawget(ENV, "Drawing")
+	if drawing and drawing.Fonts then
+		setDrawing(objects.name, "Font", drawing.Fonts.UI or 0)
+		setDrawing(objects.distance, "Font", drawing.Fonts.UI or 0)
+	end
+	return objects
+end
+
+local function removeDrawingESP(objects)
+	if not objects then
+		return
+	end
+	for key, object in pairs(objects) do
+		if type(object) == "table" and object.Remove then
+			pcall(function()
+				object:Remove()
+			end)
+		elseif key == "lines" then
+			for _, line in ipairs(object) do
+				pcall(function()
+					line:Remove()
+				end)
+			end
+		end
+	end
+end
+
+local function renderPlayerESP(ctx)
+	local drawing = rawget(ENV, "Drawing")
+	local camera = Workspace.CurrentCamera
+	if not drawing or not camera then
+		return
+	end
+	local viewport = camera.ViewportSize
+	local showBox = ctx:Bool("Box", true)
+	local cornersOnly = ctx:Bool("Corner box", false)
+	local showName = ctx:Bool("Name", true)
+	local showHealth = ctx:Bool("Health", true)
+	local showDistance = ctx:Bool("Distance", true)
+	local showTracer = ctx:Bool("Tracers", true)
+	local targets = Game:Targets({
+		players = true,
+		npcs = false,
+		ignoreFriends = ctx:Bool("Ignore friends", true),
+		ignoreKnocked = true,
+	})
+	local seen = {}
+	for _, target in ipairs(targets) do
+		local character = target.character
+		local humanoid = target.humanoid
+		if humanoid.Health > 0 then
+			local x, y, width, height = espCameraBox(character)
+			if x then
+				seen[character] = true
+				local objects = ctx.state.objects[character]
+				if not objects then
+					objects = makeDrawingESP()
+					ctx.state.objects[character] = objects
+				end
+				if objects then
+					local color = espTargetColor(target)
+					if objects.box then
+						setDrawing(objects.box, "Color", color)
+						setDrawing(objects.box, "Position", Vector2.new(x, y))
+						setDrawing(objects.box, "Size", Vector2.new(width, height))
+						setDrawing(objects.box, "Visible", showBox and not cornersOnly)
+					end
+					local length = math.max(4, math.min(width, height) * 0.2)
+					local segments = {
+						{ x, y, x + length, y },
+						{ x, y, x, y + length },
+						{ x + width - length, y, x + width, y },
+						{ x + width, y, x + width, y + length },
+						{ x, y + height, x + length, y + height },
+						{ x, y + height - length, x, y + height },
+						{ x + width - length, y + height, x + width, y + height },
+						{ x + width, y + height - length, x + width, y + height },
+					}
+					for index, line in ipairs(objects.lines) do
+						local segment = segments[index]
+						setDrawing(line, "Color", color)
+						setDrawing(line, "From", Vector2.new(segment[1], segment[2]))
+						setDrawing(line, "To", Vector2.new(segment[3], segment[4]))
+						setDrawing(line, "Visible", showBox and cornersOnly)
+					end
+					if objects.tracer and viewport then
+						setDrawing(objects.tracer, "Color", color)
+						setDrawing(objects.tracer, "From", Vector2.new(viewport.X / 2, viewport.Y))
+						setDrawing(objects.tracer, "To", Vector2.new(x + width / 2, y + height))
+						setDrawing(objects.tracer, "Visible", showTracer)
+					end
+					if objects.name then
+						setDrawing(objects.name, "Color", color)
+						setDrawing(objects.name, "Text", target.player and target.player.Name or character.Name)
+						setDrawing(objects.name, "Position", Vector2.new(x + width / 2, y - 16))
+						setDrawing(objects.name, "Visible", showName)
+					end
+					local ratio = 1
+					pcall(function()
+						local maxHealth = humanoid.MaxHealth
+						if maxHealth and maxHealth > 0 then
+							ratio = humanoid.Health / maxHealth
+						end
+					end)
+					if ratio < 0 then
+						ratio = 0
+					elseif ratio > 1 then
+						ratio = 1
+					end
+					local barHeight = math.max(height - 4, 2)
+					if objects.healthBg then
+						setDrawing(objects.healthBg, "Position", Vector2.new(x + 2, y + 2))
+						setDrawing(objects.healthBg, "Size", Vector2.new(3, barHeight))
+						setDrawing(objects.healthBg, "Visible", showHealth)
+					end
+					if objects.healthFill then
+						setDrawing(objects.healthFill, "Color", Color3.fromRGB(64, 196, 120))
+						setDrawing(objects.healthFill, "Position", Vector2.new(x + 2, y + 2 + barHeight * (1 - ratio)))
+						setDrawing(objects.healthFill, "Size", Vector2.new(3, math.max(barHeight * ratio, 1)))
+						setDrawing(objects.healthFill, "Visible", showHealth)
+					end
+					if objects.distance then
+						setDrawing(objects.distance, "Color", color)
+						setDrawing(objects.distance, "Text", tostring(math.floor(Game:Distance(target))) .. "m")
+						setDrawing(objects.distance, "Position", Vector2.new(x + width / 2, y + height - 14))
+						setDrawing(objects.distance, "Visible", showDistance)
+					end
+				end
+			end
+		end
+	end
+	for character, objects in pairs(ctx.state.objects) do
+		if not seen[character] then
+			removeDrawingESP(objects)
+			ctx.state.objects[character] = nil
+		end
+	end
+end
+
+define("Visuals", "Player ESP", {
+	Desc = "Drawing box, corner box, tracer, name, health bar and distance for every player.",
+	Options = {
+		{ type = "toggle", Name = "Box", Default = true },
+		{ type = "toggle", Name = "Corner box", Default = false },
+		{ type = "toggle", Name = "Tracers", Default = true },
+		{ type = "toggle", Name = "Name", Default = true },
+		{ type = "toggle", Name = "Health", Default = true },
+		{ type = "toggle", Name = "Distance", Default = true },
+		{ type = "toggle", Name = "Ignore friends", Default = true },
+	},
+	Start = function(ctx)
+		local drawing = rawget(ENV, "Drawing")
+		if type(drawing) ~= "table" or type(drawing.new) ~= "function" then
+			ctx._unavailableToast = "Drawing library missing"
+			return ctx:Unavailable("No Drawing library")
+		end
+		local probe = makeDrawingESP()
+		if not probe then
+			ctx._unavailableToast = "Drawing library missing"
+			return ctx:Unavailable("Drawing.new returned no objects")
+		end
+		removeDrawingESP(probe)
+		ctx.state.objects = {}
+		ctx:Every(1 / 60, function()
+			renderPlayerESP(ctx)
+		end)
+	end,
+	Stop = function(ctx)
+		for _, objects in pairs(ctx.state.objects or {}) do
+			removeDrawingESP(objects)
+		end
+		ctx.state.objects = {}
 	end,
 })
 
@@ -3139,8 +3411,11 @@ local settings = Win:GetCategory("Settings")
 if settings then
 	local about = settings:CreateCard({ Title = "About", Desc = "FIAS HUB" })
 	about:Label({
-		Text = "FIAS HUB " .. SCRIPT_VERSION .. "\nGame id 17698425045\nInterface: FightSchoolUI\nCredit: bubothy",
-		Height = 62,
+		Text = "FIAS HUB " .. SCRIPT_VERSION
+			.. "\nTargets game build 17698425045 (Fight In A School)."
+			.. "\nSome features fall back as unavailable when this build lacks the remote or value."
+			.. "\nInterface: FightSchoolUI. Credit: bubothy",
+		Height = 86,
 	})
 end
 
