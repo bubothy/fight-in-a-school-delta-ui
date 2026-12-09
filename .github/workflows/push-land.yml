@@ -1,0 +1,33 @@
+name: push-landscape
+on:
+  push:
+    paths:
+      - .github/workflows/push-land.yml
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Fetch and check the three files
+        run: |
+          set -euo pipefail
+          curl -fsSL -o FightSchoolUI.lua "https://tmpfiles.org/dl/1796790202.0757b50404517274/wTAgRDQKdaLr/fightschoolui.lua"
+          curl -fsSL -o FightInASchool.lua "https://tmpfiles.org/dl/1796790203.7522935341d15052/wGAORBQmdgdJ/fightinaschool.lua"
+          curl -fsSL -o README.md "https://tmpfiles.org/dl/1796790203.10d01c405abb833b/wpAGR5QGd5JH/readme.md"
+          echo "21134fea435ab6c2a41afa7a935d4892e53542196dee794dbf55371a85ba6a01  FightSchoolUI.lua" > sums.txt
+          echo "3a2f920c1d8921ef1ebcf133cd4c9808e72cb84ef616cdd938bdaf38d73638f8  FightInASchool.lua" >> sums.txt
+          echo "e73174a75cb0c9a9ad4531bad9de66d89d639a028b1a86bf4bccc3a73daa28b2  README.md" >> sums.txt
+          sha256sum -c sums.txt
+      - name: Commit to main
+        run: |
+          git config user.name "bubothy"
+          git config user.email "bubothy@users.noreply.github.com"
+          git add FightSchoolUI.lua FightInASchool.lua README.md
+          git commit -m "Fit the phone layout to landscape too" -m "Add a landscape phone mode: 40 px header, 132 px sidebar in place of the chip row, 20 px status bar, 34 px rows, a 6 px margin and side safe insets for the notch. Size from the screen in both orientations and rebuild on rotation. Version 1.6." -m "🤖 Generated with Codebuff
+          Co-Authored-By: Codebuff <noreply@codebuff.com>"
+          git push origin HEAD:main
