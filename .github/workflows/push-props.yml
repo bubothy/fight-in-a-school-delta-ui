@@ -1,0 +1,33 @@
+name: push-props
+on:
+  push:
+    paths:
+      - .github/workflows/push-props.yml
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Fetch and check
+        run: |
+          set -euo pipefail
+          curl -fsSL -o FightSchoolUI.lua "https://tmpfiles.org/dl/1796795819.7338b6d5a9dca21d/w7A2RlRndhBg/fightschoolui.lua"
+          curl -fsSL -o FightInASchool.lua "https://tmpfiles.org/dl/1796795820.51d950374b169634/w1AeRuRYdZkg/fightinaschool.lua"
+          curl -fsSL -o README.md "https://tmpfiles.org/dl/1796795821.fcdcd49c8b6e3c8d/wTA0RiR0dyPW/readme.md"
+          echo "46811e721e998999d664737d468c76c898e224af2178542388fd2ed211e28011  FightSchoolUI.lua" > sums.txt
+          echo "2be8db5085c23ab7985809143a93286012d6816d87e556617ac2936508e15802  FightInASchool.lua" >> sums.txt
+          echo "393f4747af50db75f90dfabc3f412d87b232b016d9bc87e6b6ff3d01427351b6  README.md" >> sums.txt
+          sha256sum -c sums.txt
+      - name: Commit to main
+        run: |
+          git config user.name "bubothy"
+          git config user.email "bubothy@users.noreply.github.com"
+          git add FightSchoolUI.lua FightInASchool.lua README.md
+          git commit -m "Guard every property set and name the fault" -m "Util.new and Util.titleLabel now set each property in pcall. A rejected property is skipped and recorded in Util.PropertyErrors with class, property, instance path, value and reason, then printed as Property error lines in the console and the Diagnostics card. A bad property can no longer stop the build. The red fallback panel takes the screen width minus 16 px, wraps its text and stays on screen. Version 1.4.2, UI 2.3." -m "🤖 Generated with Codebuff
+          Co-Authored-By: Codebuff <noreply@codebuff.com>"
+          git push origin HEAD:main
