@@ -67,7 +67,7 @@
 ]]
 
 local ENV = (getgenv and getgenv()) or _G
-local VERSION = "1.9"
+local VERSION = "2.0"
 
 do -- Remove the previous run before it can fight with the new one.
 	local ok, old = pcall(function()
@@ -2006,9 +2006,12 @@ function Util.titleLabel(parent, props)
 	label.Font = Theme.Font
 	label.TextColor3 = Theme.Text
 	for key, value in pairs(props or {}) do
-		pcall(function()
+		local ok, err = pcall(function()
 			label[key] = value
 		end)
+		if not ok then
+			warnErr("[titleLabel] " .. tostring(key), err)
+		end
 	end
 	label.Parent = parent
 	return label

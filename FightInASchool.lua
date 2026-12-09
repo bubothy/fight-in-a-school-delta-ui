@@ -22,8 +22,8 @@
 ]]
 
 local GAME_ID = 17698425045
-local SCRIPT_VERSION = "1.2.0"
-local CACHE_VERSION = "1.9"
+local SCRIPT_VERSION = "1.3.0"
+local CACHE_VERSION = "2.0"
 local LIBRARY_URL = "https://raw.githubusercontent.com/bubothy/fight-in-a-school-delta-ui/main/FightSchoolUI.lua"
 local ENV = (getgenv and getgenv()) or _G
 
@@ -3645,6 +3645,85 @@ define("Settings", "Console Button", {
 	end,
 })
 -- ==========================================================================
+-- Fault trap. One bad card must not empty the other eight categories.
+-- ==========================================================================
+
+Script.BuildErrors = {}
+Script.BuildErrorLimit = 20
+
+function Script.ReportBuildError(where, err)
+	local text = tostring(err)
+	where = tostring(where)
+	if #Script.BuildErrors < Script.BuildErrorLimit then
+		table.insert(Script.BuildErrors, { Where = where, Text = text })
+	end
+	warn("[FIAS HUB] build error at " .. where .. ": " .. text)
+	if Script.Win then
+		pcall(function()
+			Script.Win:Log("[Build] " .. where .. ": " .. text, "error")
+		end)
+	end
+end
+
+function Script.TryBuild(where, fn, ...)
+	local ok, a, b = pcall(fn, ...)
+	if not ok then
+		Script.ReportBuildError(where, a)
+		return nil
+	end
+	return a, b
+end
+
+function Script.BuildErrorText()
+	if #Script.BuildErrors == 0 then
+		return "No build errors."
+	end
+	local lines = {}
+	for index, entry in ipairs(Script.BuildErrors) do
+		table.insert(lines, tostring(index) .. ". " .. entry.Where .. ": " .. entry.Text)
+	end
+	return table.concat(lines, "\n")
+end
+
+-- Last resort: when even the window cannot be made, still say why.
+function Script.ShowFatal(text)
+	pcall(function()
+		local parent = nil
+		pcall(function()
+			parent = game:GetService("CoreGui")
+		end)
+		if not parent and LP then
+			pcall(function()
+				parent = LP:FindFirstChild("PlayerGui")
+			end)
+		end
+		local gui = Instance.new("ScreenGui")
+		gui.Name = "FIAS_Error"
+		gui.IgnoreGuiInset = true
+		gui.ResetOnSpawn = false
+		local frame = Instance.new("Frame")
+		frame.Size = UDim2.fromOffset(340, 150)
+		frame.Position = UDim2.fromOffset(12, 12)
+		frame.BackgroundColor3 = Color3.fromRGB(24, 26, 31)
+		frame.BorderSizePixel = 0
+		frame.Parent = gui
+		local label = Instance.new("TextLabel")
+		label.Size = UDim2.new(1, -20, 1, -20)
+		label.Position = UDim2.fromOffset(10, 10)
+		label.BackgroundTransparency = 1
+		label.TextColor3 = Color3.fromRGB(238, 86, 86)
+		label.TextWrapped = true
+		label.TextSize = 13
+		label.TextXAlignment = Enum.TextXAlignment.Left
+		label.TextYAlignment = Enum.TextYAlignment.Top
+		label.Font = Enum.Font.Gotham
+		label.Text = "FIAS HUB stopped:\n" .. tostring(text) .. "\n\nRun it again, then open Settings > Diagnostics."
+		label.Parent = frame
+		gui.Parent = parent
+	end)
+end
+
+-- ==========================================================================
 -- Build the hub
 -- ==========================================================================
 
@@ -3655,401 +3734,625 @@ do -- Stop a previous copy of this script, if one is still alive.
 	end
 end
 
-Script.Win = UI:CreateWindow({
-	Title = "FIAS HUB",
-	Version = "v" .. SCRIPT_VERSION,
-	GuiName = "FIASHub",
-	ConfigFolder = "FIAS_HUB",
-	Keybind = Enum.KeyCode.RightShift,
-	Unload = function()
-		-- The window calls this only from the unload dialog; Script.Unload is
-		-- the single exit path, so nothing extra belongs here.
-	end,
-})
--- Measure the remote tree before the UI is built, then again once the game
--- has had a moment to stream its folders in.
-Game:IndexRemotes(true)
-if task and type(task.delay) == "function" then
-	task.delay(3, function()
-		pcall(function()
-			Game:IndexRemotes(true)
+local function Main()
+	Script.Win = UI:CreateWindow({
+		Title = "FIAS HUB",
+		Version = "v" .. SCRIPT_VERSION,
+		GuiName = "FIASHub",
+		ConfigFolder = "FIAS_HUB",
+		Keybind = Enum.KeyCode.RightShift,
+		Unload = function()
+			-- The window calls this only from the unload dialog; Script.Unload is
+			-- the single exit path, so nothing extra belongs here.
+		end,
+	})
+	-- Measure the remote tree before the UI is built, then again once the game
+	-- has had a moment to stream its folders in.
+	Game:IndexRemotes(true)
+	if task and type(task.delay) == "function" then
+		task.delay(3, function()
+			pcall(function()
+				Game:IndexRemotes(true)
+			end)
 		end)
+	end
+
+	local Win = Script.Win
+
+	local diagnosticsCard = nil
+	pcall(function()
+		local settingsCategory = Win:GetCategory("Settings")
+		if settingsCategory then
+			diagnosticsCard = settingsCategory:CreateCard({
+				Title = "Diagnostics",
+				Desc = "Card counts for every category and every error caught while the hub was built.",
+			})
+			Script._diagnostics = diagnosticsCard
+		end
 	end)
-end
 
-local Win = Script.Win
+	Win:Log("FIAS HUB " .. SCRIPT_VERSION .. " for game " .. tostring(GAME_ID), "info")
+	Win:Log("Remote index: " .. tostring(#Game.remotes) .. " remotes found", "info")
 
-Win:Log("FIAS HUB " .. SCRIPT_VERSION .. " for game " .. tostring(GAME_ID), "info")
-Win:Log("Remote index: " .. tostring(#Game.remotes) .. " remotes found", "info")
+	do
+		local teleportCategory = Win:GetCategory("Teleport")
+		if teleportCategory then
+			local spots = Game:MapLocations()
+			local card = teleportCategory:CreateCard({
+				Title = "Map Locations",
+				Desc = #spots > 0 and (tostring(#spots) .. " places named in workspace") or "No named place in workspace yet",
+			})
+			for _, spot in ipairs(spots) do
+				card:Button({
+					Name = spot.name,
+					Callback = function()
+						local ok = Game:Teleport(spot.position)
+						Win:Notify({
+							Title = spot.name,
+							Content = ok and "Moved" or "The character is not loaded",
+							Type = ok and "success" or "warn",
+						})
+					end,
+				})
+			end
+			if #spots == 0 then
+				card:Label({
+					Text = "No part or model in workspace has a place name. This card fills when the map streams in.",
+					Height = 40,
+				})
+			end
+		end
+	end
 
-do
-	local teleportCategory = Win:GetCategory("Teleport")
-	if teleportCategory then
-		local spots = Game:MapLocations()
-		local card = teleportCategory:CreateCard({
-			Title = "Map Locations",
-			Desc = #spots > 0 and (tostring(#spots) .. " places named in workspace") or "No named place in workspace yet",
-		})
-		for _, spot in ipairs(spots) do
+	do
+		local utility = Win:GetCategory("Utility")
+		if utility then
+			local card = utility:CreateCard({
+				Title = "Remote Dump",
+				Desc = "Every remote, the call shape seen so far, and the chosen mapping.",
+			})
 			card:Button({
-				Name = spot.name,
+				Name = "Log to console",
 				Callback = function()
-					local ok = Game:Teleport(spot.position)
+					local text = Game:DumpRemotes()
+					for line in string.gmatch(text .. "\n", "([^\n]*)\n") do
+						Win:Log(line, "info")
+					end
+					Win:Notify({ Title = "Remote Dump", Content = tostring(#Game.remotes) .. " remotes logged", Type = "success" })
+				end,
+			})
+			card:Button({
+				Name = "Copy to clipboard",
+				Callback = function()
+					local clip = ENV.setclipboard or setclipboard
+					if type(clip) ~= "function" then
+						Win:Notify({ Title = "Clipboard", Content = "No setclipboard in this executor", Type = "warn" })
+						return
+					end
+					local text = Game:DumpRemotes()
+					local ok = pcall(clip, text)
 					Win:Notify({
-						Title = spot.name,
-						Content = ok and "Moved" or "The character is not loaded",
+						Title = "Clipboard",
+						Content = ok and "Remote dump copied" or "The clipboard refused the text",
 						Type = ok and "success" or "warn",
 					})
 				end,
 			})
 		end
-		if #spots == 0 then
-			card:Label({
-				Text = "No part or model in workspace has a place name. This card fills when the map streams in.",
-				Height = 40,
-			})
-		end
 	end
-end
-
-do
-	local utility = Win:GetCategory("Utility")
-	if utility then
-		local card = utility:CreateCard({
-			Title = "Remote Dump",
-			Desc = "Every remote, the call shape seen so far, and the chosen mapping.",
-		})
-		card:Button({
-			Name = "Log to console",
-			Callback = function()
-				local text = Game:DumpRemotes()
-				for line in string.gmatch(text .. "\n", "([^\n]*)\n") do
-					Win:Log(line, "info")
-				end
-				Win:Notify({ Title = "Remote Dump", Content = tostring(#Game.remotes) .. " remotes logged", Type = "success" })
-			end,
-		})
-		card:Button({
-			Name = "Copy to clipboard",
-			Callback = function()
-				local clip = ENV.setclipboard or setclipboard
-				if type(clip) ~= "function" then
-					Win:Notify({ Title = "Clipboard", Content = "No setclipboard in this executor", Type = "warn" })
-					return
-				end
-				local text = Game:DumpRemotes()
-				local ok = pcall(clip, text)
-				Win:Notify({
-					Title = "Clipboard",
-					Content = ok and "Remote dump copied" or "The clipboard refused the text",
-					Type = ok and "success" or "warn",
-				})
-			end,
-		})
+	if not Script.PlaceOk then
+		Win:Notify({ Title = "Wrong place", Content = "This build targets Fight In A School (17698425045).", Type = "warn" })
 	end
-end
-if not Script.PlaceOk then
-	Win:Notify({ Title = "Wrong place", Content = "This build targets Fight In A School (17698425045).", Type = "warn" })
-end
 
-local function buildOption(card, feature, option)
-	local suffix = string.gsub(tostring(option.Name), "%s+", "")
-	local flag = option.Flag or (tostring(feature.Flag) .. "_" .. suffix)
-	feature._optionFlags[option.Name] = flag
+	local function buildOption(card, feature, option)
+		local suffix = string.gsub(tostring(option.Name), "%s+", "")
+		local flag = option.Flag or (tostring(feature.Flag) .. "_" .. suffix)
+		feature._optionFlags = feature._optionFlags or {}
+		feature._optionFlags[option.Name] = flag
 
-	local function changed(value)
-		local ctx = feature._ctx
-		if not ctx then
-			ctx = feature._optionCtx
+		local function changed(value)
+			local ctx = feature._ctx
 			if not ctx then
-				ctx = Ctx.new(feature)
-				feature._optionCtx = ctx
-			end
-		end
-		if option.OnOption then
-			local ok, err = pcall(option.OnOption, ctx, value)
-			if not ok then
-				ctx:WarnOnce("option_" .. suffix, "Option " .. tostring(option.Name) .. " failed: " .. tostring(err))
-			end
-		end
-		if type(feature.OptionChanged) == "function" then
-			pcall(feature.OptionChanged, feature, option.Name, value)
-		end
-	end
-
-	if option.type == "slider" then
-		return card:Slider({
-			Name = option.Name,
-			Desc = option.Desc,
-			Flag = flag,
-			Min = option.Min,
-			Max = option.Max,
-			Step = option.Step,
-			Default = option.Default,
-			Decimals = option.Decimals,
-			Suffix = option.Suffix,
-			Changed = changed,
-		})
-	elseif option.type == "toggle" then
-		return card:Toggle({
-			Name = option.Name,
-			Desc = option.Desc,
-			Flag = flag,
-			Default = option.Default == true,
-			Changed = changed,
-		})
-	elseif option.type == "dropdown" then
-		return card:Dropdown({
-			Name = option.Name,
-			Desc = option.Desc,
-			Flag = flag,
-			Values = option.Values,
-			Multi = option.Multi,
-			Default = option.Default,
-			Changed = changed,
-		})
-	elseif option.type == "keybind" then
-		return card:Keybind({
-			Name = option.Name,
-			Desc = option.Desc,
-			Flag = flag,
-			Default = option.Default,
-			Changed = changed,
-		})
-	elseif option.type == "textbox" then
-		return card:Textbox({
-			Name = option.Name,
-			Desc = option.Desc,
-			Flag = flag,
-			Default = option.Default,
-			Placeholder = option.Placeholder,
-			Numeric = option.Numeric,
-			Changed = changed,
-		})
-	elseif option.type == "color" then
-		return card:ColorPicker({
-			Name = option.Name,
-			Desc = option.Desc,
-			Flag = flag,
-			Default = option.Default,
-			Changed = changed,
-		})
-	end
-	return nil
-end
-
-local function buildFeature(spec)
-	local category = Win:GetCategory(spec.Category)
-	if not category then
-		return
-	end
-	if spec.Button then
-		local card = category:CreateCard({ Title = spec.Name, Desc = spec.Desc })
-		spec.Card = card
-		card:Button({
-			Name = "Run",
-			Primary = true,
-			Callback = function()
-				local ok, message = true, nil
-				if type(spec.Action) == "function" then
-					ok, message = spec.Action()
+				ctx = feature._optionCtx
+				if not ctx then
+					ctx = Ctx.new(feature)
+					feature._optionCtx = ctx
 				end
-				Win:Notify({
-					Title = spec.Name,
-					Content = message or (ok and "Done" or "Not available in this game build"),
-					Type = ok and "success" or "warn",
+			end
+			if option.OnOption then
+				local ok, err = pcall(option.OnOption, ctx, value)
+				if not ok then
+					ctx:WarnOnce("option_" .. suffix, "Option " .. tostring(option.Name) .. " failed: " .. tostring(err))
+				end
+			end
+			if type(feature.OptionChanged) == "function" then
+				pcall(feature.OptionChanged, feature, option.Name, value)
+			end
+		end
+
+		local where = "option " .. tostring(feature.Name) .. "/" .. tostring(option.Name)
+		local built = nil
+		Script.TryBuild(where, function()
+			if option.type == "slider" then
+				built = card:Slider({
+					Name = option.Name,
+					Desc = option.Desc,
+					Flag = flag,
+					Min = option.Min,
+					Max = option.Max,
+					Step = option.Step,
+					Default = option.Default,
+					Decimals = option.Decimals,
+					Suffix = option.Suffix,
+					Changed = changed,
 				})
-			end,
-		})
-		return
+			elseif option.type == "toggle" then
+				built = card:Toggle({
+					Name = option.Name,
+					Desc = option.Desc,
+					Flag = flag,
+					Default = option.Default == true,
+					Changed = changed,
+				})
+			elseif option.type == "dropdown" then
+				built = card:Dropdown({
+					Name = option.Name,
+					Desc = option.Desc,
+					Flag = flag,
+					Values = option.Values,
+					Multi = option.Multi,
+					Default = option.Default,
+					Changed = changed,
+				})
+			elseif option.type == "keybind" then
+				built = card:Keybind({
+					Name = option.Name,
+					Desc = option.Desc,
+					Flag = flag,
+					Default = option.Default,
+					Changed = changed,
+				})
+			elseif option.type == "textbox" then
+				built = card:Textbox({
+					Name = option.Name,
+					Desc = option.Desc,
+					Flag = flag,
+					Default = option.Default,
+					Placeholder = option.Placeholder,
+					Numeric = option.Numeric,
+					Changed = changed,
+				})
+			elseif option.type == "color" then
+				built = card:ColorPicker({
+					Name = option.Name,
+					Desc = option.Desc,
+					Flag = flag,
+					Default = option.Default,
+					Changed = changed,
+				})
+			end
+		end)
+		return built
 	end
 
-	if spec.NoToggle then
-		if #spec.Options == 0 then
+	local function buildFeature(spec)
+		local category = Win:GetCategory(spec.Category)
+		if not category then
+			Script.ReportBuildError("feature " .. tostring(spec.Name), "no category " .. tostring(spec.Category))
 			return
 		end
-		local card = category:CreateCard({ Title = spec.Name, Desc = spec.Desc })
-		for _, option in ipairs(spec.Options) do
-			buildOption(card, spec, option)
+		local options = spec.Options or {}
+		if spec.Button then
+			local card = Script.TryBuild("card " .. tostring(spec.Name), function()
+				return category:CreateCard({ Title = spec.Name, Desc = spec.Desc })
+			end)
+			if not card then
+				return
+			end
+			spec.Card = card
+			Script.TryBuild("button " .. tostring(spec.Name), function()
+				return card:Button({
+					Name = "Run",
+					Primary = true,
+					Callback = function()
+						local ok, message = true, nil
+						if type(spec.Action) == "function" then
+							ok, message = spec.Action()
+						end
+						Win:Notify({
+							Title = spec.Name,
+							Content = message or (ok and "Done" or "Not available in this game build"),
+							Type = ok and "success" or "warn",
+						})
+					end,
+				})
+			end)
+			return
 		end
-		return
-	end
 
-	if #spec.Options == 0 then
-		spec.ToggleWidget = category:Feature({
-			Name = spec.Name,
-			Desc = spec.Desc,
-			Flag = spec.Flag,
-			Default = spec.Default == true,
-			Changed = function(value)
-				setFeature(spec, value)
-			end,
-		})
-		return
-	end
+		if spec.NoToggle then
+			if #options == 0 then
+				return
+			end
+			local card = Script.TryBuild("card " .. tostring(spec.Name), function()
+				return category:CreateCard({ Title = spec.Name, Desc = spec.Desc })
+			end)
+			if not card then
+				return
+			end
+			for _, option in ipairs(options) do
+				buildOption(card, spec, option)
+			end
+			return
+		end
 
-	local card = category:CreateCard({ Title = spec.Name, Desc = spec.Desc })
-	spec.Card = card
-	spec.ToggleWidget = card:Toggle({
-		Name = "Enable",
-		Desc = nil,
-		Flag = spec.Flag,
-		Default = spec.Default == true,
-		Changed = function(value)
-			setFeature(spec, value)
-		end,
-	})
-	for _, option in ipairs(spec.Options) do
-		buildOption(card, spec, option)
-	end
-end
+		if #options == 0 then
+			spec.ToggleWidget = Script.TryBuild("row " .. tostring(spec.Name), function()
+				return category:Feature({
+					Name = spec.Name,
+					Desc = spec.Desc,
+					Flag = spec.Flag,
+					Default = spec.Default == true,
+					Changed = function(value)
+						setFeature(spec, value)
+					end,
+				})
+			end)
+			return
+		end
 
-for _, spec in ipairs(Script.FeatureList) do
-	buildFeature(spec)
-end
-
--- ==========================================================================
--- Dynamic cards: map locations, player teleport, readouts, about
--- ==========================================================================
-
-local teleport = Win:GetCategory("Teleport")
-if teleport then
-	local locations = Game:Locations()
-	local card = teleport:CreateCard({ Title = "Locations", Desc = "Found in the map at run time." })
-	if #locations == 0 then
-		card:Label({ Text = "No named locations in this map build. Use Click Teleport instead.", Height = 34 })
-	else
-		for _, location in ipairs(locations) do
-			card:Button({
-				Name = location.name,
-				Icon = "bolt",
-				Callback = function()
-					Game:Teleport(location.position + Vector3.new(0, 3, 0))
-					Win:Notify({ Title = "Teleport", Content = "Moved to " .. location.name, Type = "success" })
+		local card = Script.TryBuild("card " .. tostring(spec.Name), function()
+			return category:CreateCard({ Title = spec.Name, Desc = spec.Desc })
+		end)
+		if not card then
+			return
+		end
+		spec.Card = card
+		spec.ToggleWidget = Script.TryBuild("toggle " .. tostring(spec.Name), function()
+			return card:Toggle({
+				Name = "Enable",
+				Desc = nil,
+				Flag = spec.Flag,
+				Default = spec.Default == true,
+				Changed = function(value)
+					setFeature(spec, value)
 				end,
 			})
+		end)
+		for _, option in ipairs(options) do
+			buildOption(card, spec, option)
 		end
 	end
 
-	local names = {}
-	for _, player in ipairs(Players:GetPlayers()) do
-		if player ~= LP then
-			table.insert(names, player.Name)
-		end
+	for _, spec in ipairs(Script.FeatureList) do
+		Script.TryBuild("feature " .. tostring(spec.Category) .. "/" .. tostring(spec.Name), buildFeature, spec)
 	end
-	if #names == 0 then
-		table.insert(names, "No other players")
-	end
-	local playerCard = teleport:CreateCard({ Title = "Teleport To Player", Desc = "Pick a player from the server list." })
-	playerCard:Dropdown({ Name = "Player", Values = names, Default = names[1], Flag = "FIAS_TeleportPlayer" })
-	playerCard:Button({
-		Name = "Teleport",
-		Primary = true,
-		Callback = function()
-			local name = Win.flags["FIAS_TeleportPlayer"]
-			local player = Game:PlayerByName(name)
-			local root = player and Game:Root(player)
-			if root then
-				Game:Teleport(root.Position + Vector3.new(0, 3, 0))
-				Win:Notify({ Title = "Teleport", Content = "Moved to " .. tostring(name), Type = "success" })
-			else
-				Win:Notify({ Title = "Teleport", Content = "That player has no character", Type = "warn" })
+
+	-- ==========================================================================
+	-- Dynamic cards: map locations, player teleport, readouts, about
+	-- ==========================================================================
+
+	Script.TryBuild("teleport cards", function()
+	local teleport = Win:GetCategory("Teleport")
+	if teleport then
+		local locations = Game:Locations()
+		local card = teleport:CreateCard({ Title = "Locations", Desc = "Found in the map at run time." })
+		if #locations == 0 then
+			card:Label({ Text = "No named locations in this map build. Use Click Teleport instead.", Height = 34 })
+		else
+			for _, location in ipairs(locations) do
+				card:Button({
+					Name = location.name,
+					Icon = "bolt",
+					Callback = function()
+						Game:Teleport(location.position + Vector3.new(0, 3, 0))
+						Win:Notify({ Title = "Teleport", Content = "Moved to " .. location.name, Type = "success" })
+					end,
+				})
 			end
-		end,
-	})
-end
+		end
 
-local playerCategory = Win:GetCategory("Player")
-if playerCategory then
-	local card = playerCategory:CreateCard({ Title = "Server Readout", Desc = "Updates twice a second while the list feature is on." })
-	local listElement = card:Label({ Text = "No other players", Height = 56 })
-	Script.PlayerListLabel = listElement.Frame:FindFirstChild("Label")
-	local speedElement = card:Label({ Text = "WalkSpeed --", Height = 18 })
-	Script.WalkSpeedLabel = speedElement.Frame:FindFirstChild("Label")
-end
-
-local settings = Win:GetCategory("Settings")
-if settings then
-	local about = settings:CreateCard({ Title = "About", Desc = "FIAS HUB" })
-	about:Label({
-		Text = "FIAS HUB " .. SCRIPT_VERSION
-			.. "\nTargets game build 17698425045 (Fight In A School)."
-			.. "\nSome features fall back as unavailable when this build lacks the remote or value."
-			.. "\nInterface: FightSchoolUI v1.9. Credit: bubothy",
-		Height = 86,
-	})
-end
-
--- ==========================================================================
--- Keepers, defaults, checks and unload
--- ==========================================================================
-
-local keeperFeature = { Name = "Movement keeper", Flag = "FIAS_Keeper" }
-local keeper = Ctx.new(keeperFeature)
-keeper:Every(0.5, function()
-	local humanoid = Game:Humanoid()
-	if not humanoid or not Win then
-		return
+		local names = {}
+		for _, player in ipairs(Players:GetPlayers()) do
+			if player ~= LP then
+				table.insert(names, player.Name)
+			end
+		end
+		if #names == 0 then
+			table.insert(names, "No other players")
+		end
+		local playerCard = teleport:CreateCard({ Title = "Teleport To Player", Desc = "Pick a player from the server list." })
+		playerCard:Dropdown({ Name = "Player", Values = names, Default = names[1], Flag = "FIAS_TeleportPlayer" })
+		playerCard:Button({
+			Name = "Teleport",
+			Primary = true,
+			Callback = function()
+				local name = Win.flags["FIAS_TeleportPlayer"]
+				local player = Game:PlayerByName(name)
+				local root = player and Game:Root(player)
+				if root then
+					Game:Teleport(root.Position + Vector3.new(0, 3, 0))
+					Win:Notify({ Title = "Teleport", Content = "Moved to " .. tostring(name), Type = "success" })
+				else
+					Win:Notify({ Title = "Teleport", Content = "That player has no character", Type = "warn" })
+				end
+			end,
+		})
 	end
-	local walk = Win.flags[WALK_FLAG]
-	if type(walk) == "number" and math.abs(humanoid.WalkSpeed - walk) > 0.5 then
-		pcall(function()
-			humanoid.WalkSpeed = walk
-		end)
+	end)
+
+	Script.TryBuild("server readout", function()
+	local playerCategory = Win:GetCategory("Player")
+	if playerCategory then
+		local card = playerCategory:CreateCard({ Title = "Server Readout", Desc = "Updates twice a second while the list feature is on." })
+		local listElement = card:Label({ Text = "No other players", Height = 56 })
+		Script.PlayerListLabel = listElement.Frame:FindFirstChild("Label")
+		local speedElement = card:Label({ Text = "WalkSpeed --", Height = 18 })
+		Script.WalkSpeedLabel = speedElement.Frame:FindFirstChild("Label")
 	end
-	local jump = Win.flags[JUMP_FLAG]
-	if type(jump) == "number" and math.abs((humanoid.JumpPower or jump) - jump) > 0.5 then
-		pcall(function()
-			humanoid.UseJumpPower = true
-			humanoid.JumpPower = jump
-		end)
+	end)
+
+	Script.TryBuild("about card", function()
+	local settings = Win:GetCategory("Settings")
+	if settings then
+		local about = settings:CreateCard({ Title = "About", Desc = "FIAS HUB" })
+		about:Label({
+			Text = "FIAS HUB " .. SCRIPT_VERSION
+				.. "\nTargets game build 17698425045 (Fight In A School)."
+				.. "\nSome features fall back as unavailable when this build lacks the remote or value."
+				.. "\nInterface: FightSchoolUI v2.0. Credit: bubothy",
+			Height = 86,
+		})
 	end
-	if Script.WalkSpeedLabel then
-		Script.WalkSpeedLabel.Text = "WalkSpeed " .. tostring(math.floor(humanoid.WalkSpeed))
+	end)
+
+	-- Diagnostics: counts for every category, every caught error, and a rebuild.
+	function Script.CategoryCounts()
+		local counts, totalCards, totalRows = {}, 0, 0
+		local win = Script.Win
+		for _, cat in ipairs((win and win._categories) or {}) do
+			local cards = cat._cards or {}
+			local rows = 0
+			for _, card in ipairs(cards) do
+				rows = rows + #(card._rows or {})
+			end
+			counts[cat.Name] = { Cards = #cards, Rows = rows }
+			totalCards = totalCards + #cards
+			totalRows = totalRows + rows
+		end
+		return counts, totalCards, totalRows
 	end
-end)
 
-Scheduler:Start()
-
--- Apply the two settings that start on by default.
-Win:SetFlag("FIAS_Blur", true)
-Win:SetFlag("FIAS_ConsoleButton", true)
-
--- Print the overlap check with the real feature list on screen.
-for _, size in ipairs({ { 1280, 591 }, { 1920, 1080 }, { 1024, 768 }, { 375, 667 } }) do
-	Win:CheckOverlaps(Vector2.new(size[1], size[2]))
-end
-
-function Script.Step(dt)
-	Scheduler:Step(dt)
-end
-
-function Script.Unload()
-	if Script._unloaded then
-		return
+	function Script.CountText()
+		local win = Script.Win
+		local counts, totalCards, totalRows = Script.CategoryCounts()
+		local lines = {}
+		for _, cat in ipairs((win and win._categories) or {}) do
+			local c = counts[cat.Name] or { Cards = 0, Rows = 0 }
+			if c.Cards == 0 then
+				table.insert(lines, cat.Name .. ": 0 cards - nothing built")
+			else
+				table.insert(lines, cat.Name .. ": " .. c.Cards .. " cards / " .. c.Rows .. " rows")
+			end
+		end
+		table.insert(lines, "Total: " .. totalCards .. " cards / " .. totalRows .. " rows")
+		return table.concat(lines, "\n")
 	end
-	Script._unloaded = true
-	for _, feature in ipairs(Script.FeatureList) do
-		if feature._on then
-			setFeature(feature, false)
+
+	function Script.ReportText()
+		return Script.CountText() .. "\n\nBuild errors: " .. tostring(#Script.BuildErrors) .. "\n" .. Script.BuildErrorText()
+	end
+
+	function Script.RefreshDiagnostics()
+		local label = Script._diagCounts
+		if label then
+			pcall(function()
+				label.Text = Script.CountText()
+			end)
+		end
+		label = Script._diagErrors
+		if label then
+			pcall(function()
+				label.Text = "Build errors: " .. tostring(#Script.BuildErrors) .. "\n" .. Script.BuildErrorText()
+			end)
 		end
 	end
-	Scheduler:Stop()
-	if Script.Win then
-		Script.Win:Destroy()
-		Script.Win = nil
+
+	function Script.RebuildCategory(name)
+		local win = Script.Win
+		if not win then
+			return "No window"
+		end
+		local cat = win:GetCategory(name)
+		if not cat then
+			return "No category " .. tostring(name)
+		end
+		local before = #Script.BuildErrors
+		-- Drop only the cards that belong to features; keep hand-made cards.
+		for _, spec in ipairs(Script.FeatureList) do
+			if tostring(spec.Category) == tostring(cat.Name) then
+				if spec.Card and spec.Card.Frame then
+					pcall(function()
+						spec.Card.Frame:Destroy()
+					end)
+				end
+				spec.Card = nil
+				spec.ToggleWidget = nil
+				spec._optionFlags = {}
+			end
+		end
+		if cat._featureCard and cat._featureCard.Frame then
+			pcall(function()
+				cat._featureCard.Frame:Destroy()
+			end)
+		end
+		cat._featureCard = nil
+		local keep = {}
+		for _, card in ipairs(cat._cards or {}) do
+			if card.Frame and card.Frame.Parent then
+				table.insert(keep, card)
+			end
+		end
+		cat._cards = keep
+		for _, spec in ipairs(Script.FeatureList) do
+			if tostring(spec.Category) == tostring(cat.Name) then
+				Script.TryBuild("rebuild " .. tostring(spec.Name), buildFeature, spec)
+			end
+		end
+		pcall(function()
+			win:_stackActivePage()
+		end)
+		local text = "Rebuild " .. tostring(cat.Name) .. ": " .. tostring(#(cat._cards or {})) .. " cards, " .. tostring(#Script.BuildErrors - before) .. " new errors"
+		pcall(function()
+			win:Log(text, #Script.BuildErrors > before and "error" or "info")
+		end)
+		Script.RefreshDiagnostics()
+		return text
 	end
-	Script.Hub = nil
-	if rawget(ENV, "FIAS_HUB") == Script then
-		ENV.FIAS_HUB = nil
+
+	if diagnosticsCard then
+		pcall(function()
+			local countsLabel = diagnosticsCard:Label({ Text = Script.CountText(), Height = 150 })
+			Script._diagCounts = countsLabel.Frame:FindFirstChild("Label")
+			local errorLabel = diagnosticsCard:Label({
+				Text = "Build errors: " .. tostring(#Script.BuildErrors) .. "\n" .. Script.BuildErrorText(),
+				Height = 30 + 14 * math.max(1, #Script.BuildErrors),
+				Color = Color3.fromRGB(238, 86, 86),
+			})
+			Script._diagErrors = errorLabel.Frame:FindFirstChild("Label")
+			diagnosticsCard:Button({
+				Name = "Copy report",
+				Callback = function()
+					local clip = ENV.setclipboard or setclipboard
+					local text = Script.ReportText()
+					if type(clip) ~= "function" then
+						Win:Notify({ Title = "Report", Content = "No setclipboard in this executor", Type = "warn" })
+						return
+					end
+					local ok = pcall(clip, text)
+					Win:Notify({
+						Title = "Report",
+						Content = ok and "Report copied" or "The clipboard refused the text",
+						Type = ok and "success" or "warn",
+					})
+				end,
+			})
+			local names = {}
+			for _, cat in ipairs(Win._categories) do
+				table.insert(names, cat.Name)
+			end
+			diagnosticsCard:Dropdown({
+				Name = "Category",
+				Values = names,
+				Default = names[1],
+				Flag = "FIAS_RebuildCategory",
+			})
+			diagnosticsCard:Button({
+				Name = "Rebuild",
+				Primary = true,
+				Callback = function()
+					local name = Win.flags["FIAS_RebuildCategory"] or names[1]
+					local text = Script.RebuildCategory(name)
+					Win:Notify({ Title = "Rebuild", Content = tostring(text), Type = "info" })
+				end,
+			})
+		end)
 	end
+
+	if #Script.BuildErrors > 0 then
+		local first = Script.BuildErrors[1]
+		Win:Notify({
+			Title = "Build error",
+			Content = "Build error: " .. tostring(first.Where) .. ": " .. tostring(first.Text),
+			Type = "error",
+		})
+	end
+
+	-- ==========================================================================
+	-- Keepers, defaults, checks and unload
+	-- ==========================================================================
+
+	local keeperFeature = { Name = "Movement keeper", Flag = "FIAS_Keeper" }
+	local keeper = Ctx.new(keeperFeature)
+	keeper:Every(0.5, function()
+		local humanoid = Game:Humanoid()
+		if not humanoid or not Win then
+			return
+		end
+		local walk = Win.flags[WALK_FLAG]
+		if type(walk) == "number" and math.abs(humanoid.WalkSpeed - walk) > 0.5 then
+			pcall(function()
+				humanoid.WalkSpeed = walk
+			end)
+		end
+		local jump = Win.flags[JUMP_FLAG]
+		if type(jump) == "number" and math.abs((humanoid.JumpPower or jump) - jump) > 0.5 then
+			pcall(function()
+				humanoid.UseJumpPower = true
+				humanoid.JumpPower = jump
+			end)
+		end
+		if Script.WalkSpeedLabel then
+			Script.WalkSpeedLabel.Text = "WalkSpeed " .. tostring(math.floor(humanoid.WalkSpeed))
+		end
+	end)
+
+	Scheduler:Start()
+
+	-- Apply the two settings that start on by default.
+	Win:SetFlag("FIAS_Blur", true)
+	Win:SetFlag("FIAS_ConsoleButton", true)
+
+	-- Print the overlap check with the real feature list on screen.
+	for _, size in ipairs({ { 1280, 591 }, { 1920, 1080 }, { 1024, 768 }, { 375, 667 } }) do
+		Win:CheckOverlaps(Vector2.new(size[1], size[2]))
+	end
+
+	function Script.Step(dt)
+		Scheduler:Step(dt)
+	end
+
+	function Script.Unload()
+		if Script._unloaded then
+			return
+		end
+		Script._unloaded = true
+		for _, feature in ipairs(Script.FeatureList) do
+			if feature._on then
+				setFeature(feature, false)
+			end
+		end
+		Scheduler:Stop()
+		if Script.Win then
+			Script.Win:Destroy()
+			Script.Win = nil
+		end
+		Script.Hub = nil
+		if rawget(ENV, "FIAS_HUB") == Script then
+			ENV.FIAS_HUB = nil
+		end
+	end
+
+	Script.Hub = Win
+	Script.Game = Game
+	Script.Scheduler = Scheduler
+	Script.Categories = Win._categories
+	ENV.FIAS_HUB = Script
 end
 
-Script.Hub = Win
-Script.Game = Game
-Script.Scheduler = Scheduler
-Script.Categories = Win._categories
-ENV.FIAS_HUB = Script
+local okMain, mainError = xpcall(Main, function(e)
+	return tostring(e)
+end)
+if not okMain then
+	Script.ReportBuildError("script start", mainError)
+	if Script.Win then
+		pcall(function()
+			Script.Win:Notify({ Title = "Build error", Content = "Build error: " .. tostring(mainError), Type = "error" })
+		end)
+	else
+		Script.ShowFatal(mainError)
+	end
+end
 
 print("[FIAS HUB] ready. " .. tostring(#Script.FeatureList) .. " features. Library fetched: " .. tostring(Script.LibraryFetched))
 

@@ -226,6 +226,20 @@ A feature that needs a remote and finds no match turns itself off, says so in
 the console, and its row text changes to `Unavailable - Not available in this
 game build`. No toggle stays on and quietly does nothing.
 
+## Diagnostics
+
+Settings starts with a **Diagnostics** card. It lists the card count for every
+category, for example `Combat: 16 cards / 41 rows`, and the total. A category
+with no cards says `0 cards - nothing built`.
+
+Every card is built inside a fault trap. If one card fails, its error text and
+its step name go to this card, to the console panel and to the developer
+console. The hub keeps building the other cards. On start the first error also
+shows as a red notification, `Build error: ...`.
+
+**Copy report** copies the counts and the errors. **Rebuild** clears the cards
+of the chosen category and builds them again with the trap on.
+
 ## Read this before you use the features
 
 **The game internals are not verified.** I could not open the game or its
