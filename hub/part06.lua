@@ -1,3 +1,41 @@
+		if nextValue > spec.max then nextValue = spec.min end
+		if nextValue < spec.min then nextValue = spec.max end
+		value = nextValue
+		valueLabel.Text = tostring(math.floor(value + 0.5))
+		local ok, err = pcall(spec.apply, value)
+		if not ok then fail(spec.name, err) end
+	end
+	minus.Activated:Connect(function() change(-1) end)
+	plus.Activated:Connect(function() change(1) end)
+	entry.set = function() valueLabel.Text = tostring(math.floor(value + 0.5)) end
+	local ok, err = pcall(spec.apply, value)
+	if not ok then fail(spec.name, err) end
+end
+
+local function dropdownVisual(entry, holder, spec)
+	local values = spec.values()
+	local index = 1
+	local pick = button(holder, udim(0, 5), udim(130, 34), C.body, 10)
+	local text = label(pick, "", UDim2.new(1, -32, 1, 0), udim(10, 0), C.text, 12)
+	drawIcon(pick, "chevron", 10, C.sub).Position = udim(108, 12)
+	local function refresh()
+		values = spec.values()
+		index = clamp(index, 1, #values)
+		text.Text = tostring(values[index])
+	end
+	pick.Activated:Connect(function()
+		index = index % #values + 1
+		refresh()
+		if spec.onPick then
+			local ok, err = pcall(spec.onPick, index, values[index])
+			if not ok then fail(spec.name, err) end
+		end
+	end)
+	refresh()
+	entry.set = function() refresh() end
+end
+
+local function actionVisual(entry, holder, spec)
 	local action = button(holder, udim(0, 5), udim(CONTROL_WIDTH.action, 34), H.accent, 10)
 	local text = label(action, spec.actionText or "Go", UDim2.new(1, 0, 1, 0), udim(0, 0), C.text, 14)
 	text.TextXAlignment = Enum.TextXAlignment.Center
@@ -168,45 +206,3 @@ local function selectTab(index)
 end
 
 local function applyMode(twoColumns)
-	H.twoColumns = twoColumns
-	local mode = twoColumns and 2 or 1
-	for _, tab in ipairs(H.tabs) do
-		for index, card in ipairs(tab.cards) do
-			local rect = card.layout[mode][index]
-			card.frame.Position = rect.position
-			card.frame.Size = rect.size
-		end
-	end
-	selectTab(H.active)
-end
-
--- Layout: all card maths in one function. Card height = 40 + rows*56 + 12.
--- Cards are split evenly, so the two cards of a row have the same height.
-local function chunkRows(rows)
-	local count = #rows
-	local cards = math.max(1, math.ceil(count / 3))
-	local perCard = math.ceil(count / cards)
-	local chunks, current = {}, {}
-	for _, spec in ipairs(rows) do
-		current[#current + 1] = spec
-		if #current == perCard then
-			chunks[#chunks + 1] = current
-			current = {}
-		end
-	end
-	if #current > 0 then chunks[#chunks + 1] = current end
-	return chunks
-end
-
-local function layoutChunks(chunks)
-	local layouts, canvases = { {}, {} }, { 0, 0 }
-	for mode = 1, 2 do
-		local twoColumns = mode == 2
-		local columnY = { GAP, GAP }
-		for index, chunk in ipairs(chunks) do
-			local height = CARD_TOP + #chunk * ROW_H + CARD_PAD
-			local column = 1
-			if twoColumns and index % 2 == 0 then column = 2 end
-			local y = columnY[column]
-			local position, size
-			if twoColumns then
