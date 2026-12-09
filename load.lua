@@ -1,25 +1,35 @@
---[[ FIAS mobile hub loader. Run:
-	loadstring(game:HttpGet("https://raw.githubusercontent.com/bubothy/fight-in-a-school-delta-ui/main/load.lua?t=" .. tostring(os.time())))()
-]]
-local BASE = "https://raw.githubusercontent.com/bubothy/fight-in-a-school-delta-ui/main/MobileHub.lua"
-local ok, source = pcall(function()
-	return game:HttpGet(BASE .. "?t=" .. tostring(os.time()) .. "_" .. tostring(math.random(100000, 999999)))
-end)
-if not ok or type(source) ~= "string" or #source < 500 then
-	warn("[MOBILE] Download failed: " .. tostring(source))
-	return
+--[[ load.lua - fetch the hub parts, join them and run the hub.
+	Run it with: loadstring(game:HttpGet("https://raw.githubusercontent.com/bubothy/fight-in-a-school-delta-ui/main/load.lua?" .. tostring(os.time())))()
+	The parts are joined with a newline. A missing or short part stops with
+	one error that names the part number, so half a hub never runs. ]]
+
+local BASE = "https://raw.githubusercontent.com/bubothy/fight-in-a-school-delta-ui/main/hub/part"
+local PARTS = 9
+local SIZES = { 6944, 6968, 6998, 6964, 6988, 6945, 6888, 6957, 1437 }
+local stamp = tostring(os.time())
+local pieces = {}
+
+for index = 1, PARTS do
+	local url = BASE .. string.format("%02d", index) .. ".lua?t=" .. stamp
+	local ok, body = pcall(function()
+		return game:HttpGet(url, true)
+	end)
+	if not ok or type(body) ~= "string" then
+		error("MOBILE load: part " .. index .. " did not download", 0)
+	end
+	if #body ~= SIZES[index] then
+		error("MOBILE load: part " .. index .. " is " .. tostring(#body) .. " bytes, expected " .. SIZES[index], 0)
+	end
+	pieces[index] = body
 end
-local compiled, chunk = pcall(loadstring or load, source, "MobileHub")
-if not compiled or type(chunk) ~= "function" then
-	warn("[MOBILE] Compile failed: " .. tostring(chunk))
-	return
+
+local source = table.concat(pieces, "\n")
+local chunk, message = loadstring(source)
+if not chunk then
+	error("MOBILE load: part join is not valid Lua: " .. tostring(message), 0)
 end
-local ran, hub = pcall(chunk)
-if not ran or type(hub) ~= "table" then
-	warn("[MOBILE] Load failed: " .. tostring(hub))
-	return
+local hub = chunk()
+if type(hub) ~= "table" or type(hub.Run) ~= "function" then
+	error("MOBILE load: part join did not return the hub", 0)
 end
-local started, err = pcall(hub.Run)
-if not started then
-	warn("[MOBILE] Start failed: " .. tostring(err))
-end
+hub.Run()
