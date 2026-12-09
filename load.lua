@@ -3,11 +3,22 @@
 	The parts are joined with a newline. A missing or short part stops with
 	one error that names the part number, so half a hub never runs. ]]
 
-local BASE = "https://raw.githubusercontent.com/bubothy/fight-in-a-school-delta-ui/main/hub/part"
+local ROOT = "https://raw.githubusercontent.com/bubothy/fight-in-a-school-delta-ui/main/"
+local BASE = ROOT .. "hub/part"
 local PARTS = 9
-local SIZES = { 6944, 6968, 6998, 6964, 6988, 6945, 6888, 6957, 1437 }
+local SIZES = { 6993, 6997, 6982, 6997, 6991, 6993, 6943, 6982, 2549 }
 local stamp = tostring(os.time())
 local pieces = {}
+
+-- icons.lua is optional: a missing or broken file only means drawn icons.
+local okIcons, iconText = pcall(function()
+	return game:HttpGet(ROOT .. "icons.lua?t=" .. stamp, true)
+end)
+if okIcons and type(iconText) == "string" and #iconText > 0 then
+	local iconChunk = loadstring(iconText)
+	local okRead, icons = pcall(iconChunk)
+	if okRead and type(icons) == "table" then _G.MOBILE_ICONS = icons end
+end
 
 for index = 1, PARTS do
 	local url = BASE .. string.format("%02d", index) .. ".lua?t=" .. stamp
