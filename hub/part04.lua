@@ -1,3 +1,44 @@
+		espGuis[char] = nil
+	end
+end
+local function setEsp(on)
+	if on then
+		if espConnection then espConnection:Disconnect() end
+		local function update()
+			for _, target in ipairs(targets(500)) do
+				if not espGuis[target.character] then
+					local billboard = Instance.new("BillboardGui")
+					billboard.Name = "MobileESP"
+					billboard.Size = UDim2.new(0, 160, 0, 34)
+					billboard.StudsOffset = Vector3.new(0, 2.4, 0)
+					billboard.AlwaysOnTop = true
+					local text = Instance.new("TextLabel")
+					text.Name = "Tag"
+					text.BackgroundTransparency = 1
+					text.BorderSizePixel = 0
+					text.Size = UDim2.new(1, 0, 1, 0)
+					text.Font = Enum.Font.GothamBold
+					text.TextSize = 12
+					text.TextColor3 = C.text
+					text.TextStrokeTransparency = 0.4
+					text.Text = target.character.Name
+					text.Parent = billboard
+					billboard.Parent = target.root
+					espGuis[target.character] = { gui = billboard, text = text }
+				end
+			end
+			for char, entry in pairs(espGuis) do
+				if not char.Parent then
+					pcall(function() entry.gui:Destroy() end)
+					espGuis[char] = nil
+				else
+					local root = char:FindFirstChild("HumanoidRootPart")
+					local distance = 0
+					if root then distance = math.floor(distanceTo(root.Position)) end
+					entry.text.Text = char.Name .. "  " .. tostring(distance) .. "m"
+				end
+			end
+		end
 		update()
 		local clock = 0
 		espConnection = RunService.Heartbeat:Connect(function(dt)
@@ -181,21 +222,3 @@ local TABS = {
 		{ name = "Anti-Knockback", kind = "toggle", setter = setAntiKnockback },
 		{ name = "Player Throw", kind = "toggle", setter = setPlayerThrow },
 	} },
-	{ name = "Player", rows = {
-		{ name = "Walk Speed", kind = "stepper", min = 16, max = 200, step = 2, default = 16, apply = setWalkSpeed },
-		{ name = "Jump Power", kind = "stepper", min = 50, max = 300, step = 5, default = 50, apply = setJumpPower },
-		{ name = "Infinite Jump", kind = "toggle", setter = setInfiniteJump },
-		{ name = "Fly (40 speed)", kind = "toggle", setter = setFly },
-		{ name = "Noclip", kind = "toggle", setter = setNoclip },
-		{ name = "Reset Character", kind = "action", actionText = "Reset", action = resetCharacter },
-	} },
-	{ name = "Visuals", rows = {
-		{ name = "Player ESP", kind = "toggle", setter = setEsp },
-		{ name = "Fullbright", kind = "toggle", setter = setFullbright },
-		{ name = "FPS + Ping (header)", kind = "toggle", setter = setStats, default = true },
-	} },
-	{ name = "Utility", rows = {
-		{ name = "Pickup", kind = "action", actionText = "Send", action = function() return sendCommand("Pickup") end },
-		{ name = "Teleport To VC", kind = "action", actionText = "Send", action = function() return sendCommand("TeleportToVC") end },
-		{ name = "Teleport target", kind = "dropdown", values = playerNames, onPick = function(index) H.flags.target = index end },
-		{ name = "Teleport to player", kind = "action", actionText = "Go", action = teleportToPlayer },
