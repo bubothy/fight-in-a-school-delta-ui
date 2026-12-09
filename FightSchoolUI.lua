@@ -67,7 +67,7 @@
 ]]
 
 local ENV = (getgenv and getgenv()) or _G
-local VERSION = "1.0"
+local VERSION = "1.1"
 
 do -- Remove the previous run before it can fight with the new one.
 	local ok, old = pcall(function()
@@ -504,24 +504,47 @@ function Metrics.viewport()
 	return Vector2.new(1280, 720)
 end
 
-function Metrics.geometry(dw, dh, vp)
-	local phone = vp.X < 760
-	if phone then
-		dw = Util.clamp(dw, Metrics.PHONE_MIN_W, Metrics.PHONE_MAX_W)
-		dh = Util.clamp(dh, Metrics.PHONE_MIN_H, Metrics.PHONE_MAX_H)
-	else
-		dw = Util.clamp(dw, Metrics.MIN_W, Metrics.MAX_W)
-		dh = Util.clamp(dh, Metrics.MIN_H, Metrics.MAX_H)
+function Metrics.isPhone(vp)
+	if vp.X < 600 then
+		return true
 	end
-	local scale = Util.clamp(math.min((vp.X - 24) / dw, (vp.Y - 24) / dh), 0.55, 1.7)
+	local touch = false
+	pcall(function()
+		touch = UIS.TouchEnabled == true and UIS.KeyboardEnabled ~= true
+	end)
+	return touch
+end
+
+function Metrics.scaleFor(vp, phone, mul)
+	local scale
+	if phone then
+		scale = vp.X / 700 * 0.92
+	else
+		scale = math.min(vp.X / 700, vp.Y / 460)
+	end
+	return Util.clamp(scale, 0.62, 1.35) * (mul or 1)
+end
+
+function Metrics.geometry(dw, dh, vp, mul)
+	local phone = Metrics.isPhone(vp)
+	local scale = Metrics.scaleFor(vp, phone, mul)
+	local fitW = vp.X / math.max(scale, 0.01)
+	local fitH = vp.Y / math.max(scale, 0.01)
+	if phone then
+		dw = math.max(300, math.min(fitW * 0.96, 700))
+		dh = math.max(300, math.min(fitH * (vp.Y < 500 and 0.94 or 0.62), 460))
+	else
+		dw = Util.clamp(fitW * 0.96, Metrics.MIN_W, Metrics.MAX_W)
+		dh = Util.clamp(fitH * 0.95, Metrics.MIN_H, Metrics.MAX_H)
+	end
 	local blocks = {}
 	blocks.header = Metrics.rect("Header", 0, 0, dw, Metrics.HEADER)
 	if phone then
 		blocks.chips = Metrics.rect("CategoryChips", 0, Metrics.HEADER, dw, Metrics.CHIPS)
-		blocks.content = Metrics.rect("Content", 0, Metrics.HEADER + Metrics.CHIPS, dw, dh - Metrics.HEADER - Metrics.CHIPS - Metrics.STATUS)
+		blocks.content = Metrics.rect("Content", 0, Metrics.HEADER + Metrics.CHIPS, dw, math.max(dh - Metrics.HEADER - Metrics.CHIPS - Metrics.STATUS, 120))
 	else
 		blocks.sidebar = Metrics.rect("Sidebar", 0, Metrics.HEADER, Metrics.SIDEBAR, dh - Metrics.HEADER - Metrics.STATUS)
-		blocks.content = Metrics.rect("Content", Metrics.SIDEBAR, Metrics.HEADER, dw - Metrics.SIDEBAR, dh - Metrics.HEADER - Metrics.STATUS)
+		blocks.content = Metrics.rect("Content", Metrics.SIDEBAR, Metrics.HEADER, math.max(dw - Metrics.SIDEBAR, 120), math.max(dh - Metrics.HEADER - Metrics.STATUS, 120))
 	end
 	blocks.status = Metrics.rect("StatusBar", 0, dh - Metrics.STATUS, dw, Metrics.STATUS)
 	return {
@@ -595,6 +618,7 @@ function Window:_init(opts)
 	self:_createDefaultCategories()
 	self:_selectCategory("Combat", true)
 	self:_applyLayout()
+	self:_bindLayoutSignals()
 	self:_startLoops()
 	self:_bindGlobalKeys()
 end
@@ -673,20 +697,17 @@ function Window:_buildGui()
 	end)
 	self.blur = okBlur and blur or nil
 
-	self.shadow = Util.new("ImageLabel", {
+	self.shadow = Util.new("Frame", {
 		Name = "DropShadow",
-		BackgroundTransparency = 1,
+		BackgroundColor3 = Color3.fromRGB(0, 0, 0),
+		BackgroundTransparency = 0.45,
 		BorderSizePixel = 0,
-		Image = "rbxassetid://1316045217",
-		ImageColor3 = Color3.fromRGB(0, 0, 0),
-		ImageTransparency = 0.45,
-		ScaleType = Enum.ScaleType.Slice,
-		SliceCenter = Rect.new(30, 30, 70, 70),
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		Size = UDim2.fromOffset(self._dw + 48, self._dh + 48),
+		Size = UDim2.fromOffset(self._dw + 24, self._dh + 24),
 		Position = UDim2.fromScale(0.5, 0.5),
 		ZIndex = 1,
 	}, self.root)
+	Util.corner(self.shadow, 18)
 
 	self.win = Util.new("Frame", {
 		Name = "Window",
@@ -972,6 +993,16 @@ function Window:_loadAvatar()
 	if ok and type(image) == "string" and image ~= "" then
 		self.avatar.Image = image
 		self.avatarLetter.Visible = false
+		local preloadOk = pcall(function()
+			game:GetService("ContentProvider"):PreloadAsync({ self.avatar })
+		end)
+		if not preloadOk then
+			self.avatar.Image = ""
+			self.avatarLetter.Visible = true
+		end
+	else
+		self.avatar.Image = ""
+		self.avatarLetter.Visible = true
 	end
 end
 
@@ -1211,27 +1242,29 @@ end
 -- ==========================================================================
 
 function Window:_applyLayout()
-	if self._dead or not self.win then
+	if self._dead or not self.win or self._layingOut then
 		return
 	end
+	self._layingOut = true
 	local vp = Metrics.viewport()
-	local phone = vp.X < 760
-	if phone ~= self._phone then
-		self._phone = phone
-		self._dw = phone and Metrics.PHONE_W or Metrics.DESKTOP_W
-		self._dh = phone and Metrics.PHONE_H or Metrics.DESKTOP_H
-	end
-	local geom = Metrics.geometry(self._dw, self._dh, vp)
+	local phone = Metrics.isPhone(vp)
+	self._phone = phone
+	local geom = Metrics.geometry(self._dw, self._dh, vp, self._scaleMul or 1)
 	self._dw, self._dh = geom.dw, geom.dh
-	local viewScale = geom.scale * (self._scaleMul or 1)
+	local viewScale = geom.scale
+	local fitX = (vp.X - 16) / math.max(self._dw, 1)
+	local fitY = (vp.Y - 16) / math.max(self._dh, 1)
+	viewScale = math.min(viewScale, fitX, fitY)
 	self._scale = viewScale
 	self._vp = vp
 	self._geom = geom
 	local b = geom.blocks
 
 	self._scaleObj.Scale = viewScale
+	self.win.ClipsDescendants = not phone
 	self.win.Size = UDim2.fromOffset(self._dw, self._minimized and Metrics.HEADER or self._dh)
-	self.shadow.Size = UDim2.fromOffset((self._dw + 48) * viewScale, ((self._minimized and Metrics.HEADER or self._dh) + 48) * viewScale)
+	self.shadow.Size = UDim2.fromOffset(self._dw + 24, (self._minimized and Metrics.HEADER or self._dh) + 24)
+	self.win.AnchorPoint = phone and Vector2.new(0.5, 1) or Vector2.new(0.5, 0.5)
 	self:_applyPosition()
 
 	self.header.Size = UDim2.new(1, 0, 0, Metrics.HEADER)
@@ -1258,10 +1291,81 @@ function Window:_applyLayout()
 	self:_layoutConsole()
 	self:_stackActivePage()
 	self:_layoutChips()
+	self.content.Visible = true
+	self:_styleText()
 
 	if self._search ~= "" then
 		self:_applySearch()
 	end
+	self._layingOut = false
+end
+
+function Window:_styleText()
+	if not self.gui then
+		return
+	end
+	local scale = math.max(self._scale or 1, 0.01)
+	local floorSize = self._phone and (12 / scale) or 0
+	local ok, list = pcall(function()
+		return self.gui:GetDescendants()
+	end)
+	if not ok or not list then
+		return
+	end
+	for _, item in ipairs(list) do
+		local isText = false
+		pcall(function()
+			isText = item:IsA("TextLabel") or item:IsA("TextButton") or item:IsA("TextBox")
+		end)
+		if isText then
+			local base = nil
+			pcall(function()
+				base = item:GetAttribute("FIAS_BaseTextSize")
+			end)
+			if not base then
+				base = item.TextSize
+				pcall(function()
+					item:SetAttribute("FIAS_BaseTextSize", base)
+				end)
+			end
+			if type(base) == "number" then
+				pcall(function()
+					item.TextSize = math.max(base, floorSize)
+				end)
+			end
+		end
+	end
+end
+
+function Window:_bindLayoutSignals()
+	pcall(function()
+		local camera = workspace.CurrentCamera
+		if camera then
+			self._vpConn = camera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
+				if not self._dead then
+					self:_applyLayout()
+				end
+			end)
+		end
+		local gui = self.gui
+		if gui then
+			self._absConn = gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+				if not self._dead then
+					self:_applyLayout()
+				end
+			end)
+		end
+	end)
+	task.defer(function()
+		if not self._dead then
+			self:_applyLayout()
+			task.delay(0.5, function()
+				if not self._dead then
+					self:_applyLayout()
+				end
+			end)
+		end
+	end)
 end
 
 function Window:_layoutHeader()
@@ -1362,6 +1466,11 @@ end
 
 function Window:_applyPosition(animate)
 	if not self.win then
+		return
+	end
+	if self._phone then
+		self.win.Position = UDim2.new(0.5, 0, 1, -6)
+		self.shadow.Position = self.win.Position
 		return
 	end
 	local vp = self._vp or Metrics.viewport()
@@ -1610,8 +1719,8 @@ function Window:_stackPage(page)
 		y = y + card._h + Metrics.CARD_GAP
 	end
 	local total = y
-	page.Size = UDim2.new(1, 0, 0, total)
-	page.CanvasSize = UDim2.fromOffset(0, total)
+	page.Size = UDim2.new(1, 0, 0, math.max(total, 1))
+	page.CanvasSize = UDim2.fromOffset(0, math.max(total, 1))
 	return total
 end
 
@@ -1693,7 +1802,25 @@ function Card.new(category, opts)
 	return self
 end
 
+local function rowIsMarked(frame)
+	local marked = false
+	pcall(function()
+		marked = frame:GetAttribute("FIAS_RowAdded") == true
+	end)
+	return marked
+end
+
+local function markRow(frame)
+	pcall(function()
+		frame:SetAttribute("FIAS_RowAdded", true)
+	end)
+end
+
 function Card:_addRow(frame, height)
+	if rowIsMarked(frame) then
+		return
+	end
+	markRow(frame)
 	table.insert(self._rows, { frame = frame, h = height })
 	self:_relayout()
 end
@@ -1709,10 +1836,15 @@ function Card:_relayout()
 	if self._titleLabel or self._descLabel then
 		y = y + 8
 	end
+	local touch = 0
+	if self._win._phone then
+		touch = 44 / math.max(self._win._scale or 1, 0.01)
+	end
 	for _, row in ipairs(self._rows) do
+		local h = math.max(row.h, touch)
 		row.frame.Position = UDim2.fromOffset(Metrics.CARD_PAD, y)
-		row.frame.Size = UDim2.new(1, -Metrics.CARD_PAD * 2, 0, row.h)
-		y = y + row.h + Metrics.ROW_GAP
+		row.frame.Size = UDim2.new(1, -Metrics.CARD_PAD * 2, 0, h)
+		y = y + h + Metrics.ROW_GAP
 	end
 	y = y + Metrics.CARD_PAD - Metrics.ROW_GAP
 	self._h = math.max(y, 44)
@@ -1721,6 +1853,12 @@ function Card:_relayout()
 end
 
 function Card:_addWidget(el)
+	if el.Frame and not rowIsMarked(el.Frame) then
+		local height = tonumber(el.RowHeight) or el.Frame.Size.Y.Offset
+		markRow(el.Frame)
+		table.insert(self._rows, { frame = el.Frame, h = math.max(height, 1) })
+		self:_relayout()
+	end
 	el._default = Util.copy(el.Value)
 	el._hasDefault = true
 	self._search = (self._search or "") .. " " .. tostring(el._search or "")

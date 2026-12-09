@@ -3414,7 +3414,7 @@ if settings then
 		Text = "FIAS HUB " .. SCRIPT_VERSION
 			.. "\nTargets game build 17698425045 (Fight In A School)."
 			.. "\nSome features fall back as unavailable when this build lacks the remote or value."
-			.. "\nInterface: FightSchoolUI. Credit: bubothy",
+			.. "\nInterface: FightSchoolUI v1.1. Credit: bubothy",
 		Height = 86,
 	})
 end
