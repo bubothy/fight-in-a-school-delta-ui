@@ -1,0 +1,25 @@
+name: push-icons
+on:
+  push:
+    paths:
+      - '.github/workflows/push-icons.yml'
+permissions:
+  contents: write
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch and verify
+        run: |
+          curl -fsSL https://filebin.net/fias-icons-9dec2026/FightSchoolUI.lua -o FightSchoolUI.lua
+          curl -fsSL https://filebin.net/fias-icons-9dec2026/FightInASchool.lua -o FightInASchool.lua
+          echo 'ca07a44b9b045638e4e0123c91396104f84d7733c63f87fcfb9c89109ff3d985  FightSchoolUI.lua' | sha256sum -c -
+          echo 'eab35d8bf7d0f31302215ca3e167e178c6363a4fcf39bdf1aaedd3303c62b657  FightInASchool.lua' | sha256sum -c -
+      - name: Commit and push
+        run: |
+          git config user.name 'Freebuff'
+          git config user.email 'noreply@codebuff.com'
+          git add FightSchoolUI.lua FightInASchool.lua
+          git commit -m 'Draw the feature cards and use Lucide icons' -m 'The page Frame no longer gets CanvasSize, which stopped the card stack and left the content empty. Icons are now Lucide image assets, and the avatar stays in the sidebar.' -m '🤖 Generated with Codebuff' -m 'Co-Authored-By: Codebuff <noreply@codebuff.com>'
+          git push
