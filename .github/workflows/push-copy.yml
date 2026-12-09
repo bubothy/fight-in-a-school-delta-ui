@@ -1,0 +1,33 @@
+name: push-copy
+on:
+  push:
+    paths:
+      - .github/workflows/push-copy.yml
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Fetch and check
+        run: |
+          set -euo pipefail
+          curl -fsSL -o FightSchoolUI.lua "https://tmpfiles.org/dl/1796795131.0b46974952012e66/weAbRhiLm3PP/fightschoolui.lua"
+          curl -fsSL -o FightInASchool.lua "https://tmpfiles.org/dl/1796795132.c0d1a86603f25ebd/wVAhRQiRm3N8/fightinaschool.lua"
+          curl -fsSL -o README.md "https://tmpfiles.org/dl/1796795132.c1ce35b8f9091c9f/wfAsRvi4muxC/readme.md"
+          echo "95f039514ce07ee3c5cdf916edcd13f092f73a1e024795b54ce4f288e788161e  FightSchoolUI.lua" > sums.txt
+          echo "3410d474ac267ab5d0ff920c76600f61edaba5e6af36f9737cb4ea9e362b6c0c  FightInASchool.lua" >> sums.txt
+          echo "42270f1fbe25defbb56bc9f74e04ecb4f25e58254a128e12acad9cf110f29233  README.md" >> sums.txt
+          sha256sum -c sums.txt
+      - name: Commit to main
+        run: |
+          git config user.name "bubothy"
+          git config user.email "bubothy@users.noreply.github.com"
+          git add FightSchoolUI.lua FightInASchool.lua README.md
+          git commit -m "Let a phone copy the console" -m "The console panel now has its own Copy button next to close, 40 px, and a Select button for an executor with no clipboard. Copy tries setclipboard, writeclipboard, toclipboard and Clipboard.set inside pcall, reports Console copied (N lines) or says the clipboard is not available, and the copied text starts with the version line and keeps 200 lines. Select opens the text in a TextBox for the phone's own copy menu, with its own close button. Version 1.4.1, UI 2.2." -m "🤖 Generated with Codebuff
+          Co-Authored-By: Codebuff <noreply@codebuff.com>"
+          git push origin HEAD:main
