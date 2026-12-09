@@ -22,7 +22,8 @@
 ]]
 
 local GAME_ID = 17698425045
-local SCRIPT_VERSION = "1.0.0"
+local SCRIPT_VERSION = "1.1.0"
+local CACHE_VERSION = "1.1"
 local LIBRARY_URL = "https://raw.githubusercontent.com/bubothy/fight-in-a-school-delta-ui/main/FightSchoolUI.lua"
 local ENV = (getgenv and getgenv()) or _G
 
@@ -30,31 +31,93 @@ local ENV = (getgenv and getgenv()) or _G
 -- Load the UI library
 -- ==========================================================================
 
-local UI = rawget(ENV, "FightSchoolUI_Library")
+local function libraryVersion(lib)
+	if type(lib) ~= "table" then
+		return nil
+	end
+	local ok, value = pcall(function()
+		return lib.Version or (lib.UI and lib.UI.Version)
+	end)
+	if ok and value ~= nil then
+		return (tostring(value):gsub("^v", ""))
+	end
+	return nil
+end
+
+local cached = rawget(ENV, "FightSchoolUI_Library")
+local cachedOk = type(cached) == "table" and type(cached.CreateWindow) == "function"
+local cachedVersion = cachedOk and libraryVersion(cached) or nil
+local UI = nil
 local libraryFetched = false
-if type(UI) ~= "table" or type(UI.CreateWindow) ~= "function" then
+
+if cachedOk and cachedVersion == CACHE_VERSION then
+	UI = cached
+end
+
+local function fetchLibrary()
 	local okFetch, source = pcall(function()
-		return game:HttpGet(LIBRARY_URL)
+		return game:HttpGet(LIBRARY_URL .. "?v=" .. CACHE_VERSION)
 	end)
 	if not okFetch or type(source) ~= "string" or #source < 1000 then
-		warn("[FIAS HUB] The UI library could not be downloaded: " .. tostring(source))
-		return
+		return nil, "the download failed (" .. tostring(source) .. ")"
 	end
 	local loader = loadstring or load
 	local okChunk, chunk = pcall(loader, source)
 	if not okChunk or type(chunk) ~= "function" then
-		warn("[FIAS HUB] The UI library did not compile: " .. tostring(chunk))
-		return
+		return nil, "the file did not compile (" .. tostring(chunk) .. ")"
 	end
 	local okRun, result = pcall(chunk)
 	if not okRun or type(result) ~= "table" then
-		warn("[FIAS HUB] The UI library did not start: " .. tostring(result))
-		return
+		return nil, "the library did not start (" .. tostring(result) .. ")"
 	end
-	UI = result
-	libraryFetched = true
-	ENV.FightSchoolUI_Library = UI
+	return result
 end
+
+if not UI then
+	local reason = "the cached version is " .. tostring(cachedVersion or "unknown")
+	local fresh, fetchError = fetchLibrary()
+	if fresh then
+		UI = fresh
+		libraryFetched = true
+		ENV.FightSchoolUI_Library = UI
+	else
+		warn("[FIAS HUB] The UI library was not updated: " .. tostring(fetchError))
+		if cachedOk then
+			warn("[FIAS HUB] Using the cached UI library v" .. tostring(cachedVersion or "?") .. " (" .. reason .. ")")
+			UI = cached
+		else
+			warn("[FIAS HUB] No cached UI library is usable. Stop.")
+			return
+		end
+	end
+end
+
+-- Remove a hub window left by an earlier run, then keep only one window.
+local function destroyOldWindows()
+	local roots = {}
+	pcall(function()
+		local lp = game:GetService("Players").LocalPlayer
+		if lp then
+			local pg = lp:FindFirstChild("PlayerGui")
+			if pg then
+				table.insert(roots, pg)
+			end
+		end
+	end)
+	pcall(function()
+		table.insert(roots, game:GetService("CoreGui"))
+	end)
+	for _, root in ipairs(roots) do
+		pcall(function()
+			for _, child in ipairs(root:GetChildren()) do
+				if child:IsA("ScreenGui") and (child.Name == "FightSchoolUI" or child.Name == "FightSchoolUIRestore") then
+					child:Destroy()
+				end
+			end
+		end)
+	end
+end
+destroyOldWindows()
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
