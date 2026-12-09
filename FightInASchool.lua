@@ -22,8 +22,8 @@
 ]]
 
 local GAME_ID = 17698425045
-local SCRIPT_VERSION = "1.6.0"
-local CACHE_VERSION = "2.4"
+local SCRIPT_VERSION = "1.7.0"
+local CACHE_VERSION = "2.5"
 local LIBRARY_URL = "https://raw.githubusercontent.com/bubothy/fight-in-a-school-delta-ui/main/FightSchoolUI.lua"
 local ENV = (getgenv and getgenv()) or _G
 
@@ -4438,6 +4438,25 @@ local function Main()
 	end
 
 	-- One short console line per category, one per error, then the total.
+function Script.AlertLines()
+	local lines = {}
+	for _, entry in ipairs(Script.BuildErrors) do
+		if #lines >= 3 then
+			break
+		end
+		table.insert(lines, "error: " .. tostring(entry.Where) .. ": " .. tostring(entry.Text))
+	end
+	local util = UI and UI.Util
+	local propertyErrors = util and util.PropertyErrors or {}
+	for _, entry in ipairs(propertyErrors) do
+		if #lines >= 3 then
+			break
+		end
+		table.insert(lines, "property: " .. tostring(entry.Property) .. " on " .. tostring(entry.Class))
+	end
+	return lines
+end
+
 function Script.LogDiagnostics(openConsole)
 	local win = Script.Win
 	if not win then
@@ -4578,6 +4597,17 @@ function Script.RebuildCategory(name)
 				end,
 			})
 			diagnosticsCard:Button({
+				Name = "Notify report",
+				Callback = function()
+					local lines = Win:PushDiagnostics(Script.AlertLines())
+					Win:Notify({
+						Title = "Report",
+						Content = tostring(#lines) .. " notifications sent",
+						Type = "info",
+					})
+				end,
+			})
+			diagnosticsCard:Button({
 				Name = "Console",
 				Primary = true,
 				Callback = function()
@@ -4617,6 +4647,9 @@ function Script.RebuildCategory(name)
 			Content = "Blank tab: " .. table.concat(blankTabs, ", ") .. ". The debug readout is on.",
 			Type = "error",
 		})
+	end
+	if #Script.BuildErrors > 0 or #blankTabs > 0 then
+		Win:PushDiagnostics(Script.AlertLines())
 	end
 	if #Script.BuildErrors > 0 then
 		local debugFeature = nil

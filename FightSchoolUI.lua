@@ -67,7 +67,7 @@
 ]]
 
 local ENV = (getgenv and getgenv()) or _G
-local VERSION = "2.4"
+local VERSION = "2.5"
 
 do -- Remove the previous run before it can fight with the new one.
 	local ok, old = pcall(function()
@@ -3406,6 +3406,119 @@ function Window:_applyLayout()
 	-- bigger than the real screen.
 	self:_fitMeasured()
 	self:_syncRestoreButton()
+	self:_checkRects()
+end
+
+-- ==========================================================================
+-- The content rect must be real. If it is not, say so and make it real.
+-- ==========================================================================
+
+function Window:_rectText(name, inst)
+	local px, py, sw, sh, ax, ay, aw, ah, visible = 0, 0, 0, 0, 0, 0, 0, 0, false
+	if inst then
+		pcall(function()
+			px = inst.Position.X.Offset
+			py = inst.Position.Y.Offset
+			sw = inst.Size.X.Offset
+			sh = inst.Size.Y.Offset
+			ax = inst.AbsolutePosition.X
+			ay = inst.AbsolutePosition.Y
+			aw = inst.AbsoluteSize.X
+			ah = inst.AbsoluteSize.Y
+			visible = inst.Visible
+		end)
+	end
+	return string.format("%s pos=(%.0f,%.0f) size=(%.0f,%.0f) abs=(%.0f,%.0f) absSize=(%.0f,%.0f) visible=%s",
+		name, px, py, sw, sh, ax, ay, aw, ah, tostring(visible))
+end
+
+function Window:ContentRect()
+	local w, h = 0, 0
+	if self.content then
+		pcall(function()
+			w = self.content.AbsoluteSize.X
+			h = self.content.AbsoluteSize.Y
+		end)
+	end
+	return w, h
+end
+
+function Window:_contentBlocks()
+	local d = self._dims or Metrics.dims(self._mode or "portrait")
+	local b = self._geom and self._geom.blocks
+	local sidebarW = (b and b.content and b.content.x) or d.SIDEBAR or 0
+	local headerH = (b and b.content and b.content.y) or (d.TOP or 0) + d.HEADER
+	local statusH = (d.STATUS or 0) + (d.BOTTOM or 0)
+	return sidebarW, headerH, statusH
+end
+
+function Window:_checkRects()
+	if self._dead or not self.content then
+		return
+	end
+	warn("FIAS " .. self:_rectText("content", self.content))
+	local w, h = self:ContentRect()
+	if w < 40 or h < 40 then
+		local sidebarW, headerH, statusH = self:_contentBlocks()
+		pcall(function()
+			self.content.Position = UDim2.fromOffset(sidebarW, headerH)
+			self.content.Size = UDim2.new(1, -sidebarW, 1, -headerH - statusH)
+		end)
+		warn("FIAS content force-sized")
+		w, h = self:ContentRect()
+	end
+	local page = self._active and self._active._page
+	if page then
+		warn("FIAS " .. self:_rectText("page " .. tostring(self._active.Name), page))
+		local pw, ph = 0, 0
+		pcall(function()
+			pw = page.AbsoluteSize.X
+			ph = page.AbsoluteSize.Y
+		end)
+		if pw < 40 or ph < 40 then
+			pcall(function()
+				page.Size = UDim2.new(1, -12, 0, 0)
+			end)
+			warn("FIAS page force-sized")
+			pcall(function()
+				pw = page.AbsoluteSize.X
+				ph = page.AbsoluteSize.Y
+			end)
+		end
+	end
+	if w < 40 or h < 40 then
+		self:_usePlainColumn()
+	end
+end
+
+-- The last resort: the cards go into a frame that hangs off the window itself.
+function Window:_usePlainColumn()
+	if self._plain then
+		return self._plain
+	end
+	local _, headerH, statusH = self:_contentBlocks()
+	warn("FIAS plain column used")
+	local frame = Util.new("ScrollingFrame", {
+		Name = "PlainColumn",
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Position = UDim2.fromOffset(0, headerH),
+		Size = UDim2.new(1, 0, 1, -headerH - statusH),
+		CanvasSize = UDim2.fromOffset(0, 4000),
+		ScrollingDirection = Enum.ScrollingDirection.Y,
+		ZIndex = 40,
+	}, self.win)
+	self._plain = frame
+	local page = self._active and self._active._page
+	if page then
+		pcall(function()
+			page.Parent = frame
+			page.Position = UDim2.fromOffset(0, 0)
+			page.Size = UDim2.new(1, 0, 0, 0)
+			page.Visible = true
+		end)
+	end
+	return frame
 end
 
 -- ==========================================================================
@@ -4255,6 +4368,13 @@ function Window:_stackActivePage()
 				cat._page.Visible = (cat == self._active)
 			end
 		end
+		if self._plain and self._active and self._active._page and self._active._page.Parent ~= self._plain then
+			pcall(function()
+				self._active._page.Parent = self._plain
+				self._active._page.Size = UDim2.new(1, 0, 0, 0)
+				self._active._page.Position = UDim2.fromOffset(0, 0)
+			end)
+		end
 		return
 	end
 	local total = 0
@@ -4356,14 +4476,81 @@ function Window:RefreshDebug()
 			self.debugLabel.Text = text
 		end)
 	end
+	if not self.outlineBox then
+		self.outlineBox = Util.new("Frame", {
+			Name = "ContentOutline",
+			BackgroundTransparency = 1,
+			BorderSizePixel = 0,
+			ZIndex = 99,
+		}, self.win)
+		Util.stroke(self.outlineBox, Color3.fromRGB(255, 0, 0), 2, 0)
+	end
+	local scale = math.max(self._scale or 1, 0.01)
+	pcall(function()
+		local ap = self.content.AbsolutePosition
+		local as = self.content.AbsoluteSize
+		self.outlineBox.Position = UDim2.fromOffset(ap.X / scale, ap.Y / scale)
+		self.outlineBox.Size = UDim2.fromOffset(as.X / scale, as.Y / scale)
+		self.outlineBox.Visible = true
+	end)
 	self.debugBox.Visible = self.content ~= nil and self.content.Visible == true
 	if self.debugBox then
 		self.debugBox.Position = UDim2.fromOffset(0, math.max(self.content.CanvasPosition.Y or 0, 0))
 	end
 end
 
+function Window:_paintContent(on)
+	if not self.content then
+		return
+	end
+	if on and not self._contentLook then
+		self._contentLook = {
+			color = self.content.BackgroundColor3,
+			transparency = self.content.BackgroundTransparency,
+			z = self.content.ZIndex,
+		}
+	end
+	if on then
+		pcall(function()
+			self.content.BackgroundColor3 = Color3.fromRGB(255, 0, 0)
+			self.content.BackgroundTransparency = 0.35
+			self.content.ZIndex = 90
+		end)
+		if not self.contentStroke then
+			self.contentStroke = Util.stroke(self.content, Color3.fromRGB(255, 0, 0), 2, 0)
+		end
+		if self.contentStroke and self.contentStroke.Transparency ~= nil then
+			self.contentStroke.Transparency = 0
+		end
+	else
+		local look = self._contentLook
+		if look then
+			-- One property per pcall: a colour the class refuses must not stop
+			-- the transparency from coming back.
+			if look.color then
+				pcall(function()
+					self.content.BackgroundColor3 = look.color
+				end)
+			end
+			pcall(function()
+				self.content.BackgroundTransparency = look.transparency
+			end)
+			pcall(function()
+				self.content.ZIndex = look.z
+			end)
+		end
+		if self.contentStroke then
+			self.contentStroke.Transparency = 1
+		end
+	end
+end
+
 function Window:SetDebugReadout(on)
 	self._debugOn = on == true
+	self:_paintContent(self._debugOn)
+	if self.outlineBox then
+		self.outlineBox.Visible = self._debugOn
+	end
 	if not self._debugOn then
 		if self.debugBox then
 			self.debugBox.Visible = false
@@ -4423,6 +4610,94 @@ function Window:CheckTabs()
 		self:SetDebugReadout(true)
 	end
 	return self.BlankTabs
+end
+
+-- ==========================================================================
+-- StarterGui notifications: the numbers survive a broken UI.
+-- ==========================================================================
+
+function Window:CategoryCountText()
+	local parts = {}
+	for _, cat in ipairs(self._categories) do
+		local n = 0
+		for _, card in ipairs(cat._cards or {}) do
+			if card.Frame and card.Frame.Parent then
+				n = n + 1
+			end
+		end
+		table.insert(parts, tostring(cat.Name) .. " " .. n)
+	end
+	return table.concat(parts, ", ")
+end
+
+function Window:ReportLines()
+	local lines = {}
+	table.insert(lines, self:CategoryCountText())
+	local cw, ch = self:ContentRect()
+	local pw, ph = 0, 0
+	local page = self._active and self._active._page
+	if page then
+		pcall(function()
+			pw = page.AbsoluteSize.X
+			ph = page.AbsoluteSize.Y
+		end)
+	end
+	table.insert(lines, string.format("content %.0fx%.0f page %.0fx%.0f scale %.2f", cw, ch, pw, ph, self._scale or 1))
+	local blank = self.BlankTabs or {}
+	if #blank > 0 then
+		table.insert(lines, "blank: " .. table.concat(blank, ", "))
+	end
+	return lines
+end
+
+function Window:PushDiagnostics(extra)
+	local lines = self:ReportLines()
+	for _, line in ipairs(extra or {}) do
+		if #lines >= 4 then
+			break
+		end
+		table.insert(lines, tostring(line))
+	end
+	for _, line in ipairs(lines) do
+		warn("FIAS diagnostics: " .. line)
+	end
+	local sender = self.NotifySender
+	if sender then
+		for _, line in ipairs(lines) do
+			pcall(sender, "FIAS diagnostics", tostring(line), 15)
+		end
+		return lines
+	end
+	local gui = self._starterGui
+	if not gui then
+		pcall(function()
+			gui = game:GetService("StarterGui")
+			self._starterGui = gui
+		end)
+	end
+	if not gui then
+		return lines
+	end
+	task.spawn(function()
+		for _, line in ipairs(lines) do
+			for attempt = 1, 10 do
+				local ok = pcall(function()
+					gui:SetCore("SendNotification", {
+						Title = "FIAS diagnostics",
+						Text = tostring(line),
+						Duration = 15,
+					})
+				end)
+				if ok then
+					break
+				end
+				if attempt < 10 then
+					task.wait(0.5)
+				end
+			end
+		end
+	end)
+	return lines
 end
 
 function Window:_scrollToTop()

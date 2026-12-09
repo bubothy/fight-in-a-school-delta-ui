@@ -278,7 +278,7 @@ The panel has a **Copy** button. It tries `setclipboard`, then
 says `Console copied (N lines)` or `Clipboard is not available in this
 executor`. If no clipboard exists, **Select** opens the same text in a box. Long
 press the text, then use the phone's own copy menu. The copied text starts with
-`FIAS HUB 1.6.0  UI 2.4` and keeps the last 200 lines.
+`FIAS HUB 1.7.0  UI 2.5` and keeps the last 200 lines.
 
 **Settings -> Debug readout** draws a red box at the top of the content area
 with the measured facts, one line each, and updates it twice a second:
@@ -292,7 +292,29 @@ scale: 1.00 mode: landscape dpi: 1280x720
 ```
 
 Copy adds the same five lines to the console as `Debug:` lines. The box is on
-by default when a build error exists.
+by default when a build error exists. The readout also paints the content frame
+red at 35% transparency and draws a red outline where that frame really sits, so
+a screenshot shows if the frame has no size or sits outside the window.
+
+Every layout writes two `warn` lines with the real numbers:
+
+```
+FIAS content pos=(170,52) size=(740,421) abs=(170,52) absSize=(740,421) visible=true
+FIAS page Combat pos=(0,0) size=(720,0) abs=(170,56) absSize=(720,1400) visible=true
+```
+
+If the content is under 40 px in either direction it is sized from the window
+and `FIAS content force-sized` is written. If the active page is under 40 px it
+is set to `UDim2.new(1, -12, 0, 0)` and `FIAS page force-sized` is written. If
+the content is still under 40 px, a plain `ScrollingFrame` is made under the
+window, the active page moves into it and `FIAS plain column used` is written.
+
+The same numbers go out as Roblox notifications through
+`StarterGui:SetCore("SendNotification")`, in three short notes: the card count of
+every tab, `content WxH page WxH scale`, then up to three build or property
+errors. `SetCore` is retried 10 times, 0.5 s apart, until CoreGui is ready, and
+every line also goes to `warn`. **Settings -> Diagnostics -> Notify report**
+sends them again at any time.
 
 **Settings -> Diagnostics**, at the bottom of Settings, has **Copy report**,
 **Copy console**, **Console** and **Rebuild** buttons as a backup.
