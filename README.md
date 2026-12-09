@@ -103,6 +103,11 @@ Run the script a second time. The library removes the old window with the same
   notch and the home bar.
 - Turn the phone and the layout rebuilds itself for the new orientation.
 - Drag the window by its top bar. There is no resize grip on a phone.
+- Minimize hides the window and shows a round shield button in its own
+  `ScreenGui` (`FightSchoolUIRestore`). Tap it to open the hub again. Drag it
+  anywhere; it follows your finger and snaps to the nearer side edge. The spot
+  is saved in `getgenv().FIAS_BUTTON_POS` and used on the next run when it is
+  still on screen.
 - Tap the round **Δ** button to show or hide the menu. It stays on screen when
   the menu is hidden. On a phone it sits at the bottom left, away from the
   window buttons.
@@ -202,6 +207,24 @@ delete / file list, keybind list.
 Each feature is its own table with `Start` and `Stop`. Every start and stop call
 goes through `pcall`, and so does every file call. A broken feature prints a
 warning and does not kill the menu.
+
+## Remotes
+
+The script does not guess remote names. At start it indexes every
+`RemoteEvent`, `UnreliableRemoteEvent` and `RemoteFunction` under
+`ReplicatedStorage`, `ReplicatedFirst`, `workspace` and `PlayerGui`. A feature
+scores each remote: 3 points for a keyword in the name, 1 for a keyword in the
+folder path. The best score wins and the choice is logged in the hub console,
+for example `Silent Hit -> ReplicatedStorage.Combat.Hit`.
+
+The recorder wraps `FireServer` and `InvokeServer` on the indexed remotes and
+keeps the last 20 argument shapes for each one. **Utility -> Remote Dump** logs
+the whole list, one remote per line, and copies it to the clipboard when
+`setclipboard` exists.
+
+A feature that needs a remote and finds no match turns itself off, says so in
+the console, and its row text changes to `Unavailable - Not available in this
+game build`. No toggle stays on and quietly does nothing.
 
 ## Read this before you use the features
 

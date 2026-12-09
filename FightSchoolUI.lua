@@ -67,7 +67,7 @@
 ]]
 
 local ENV = (getgenv and getgenv()) or _G
-local VERSION = "1.8"
+local VERSION = "1.9"
 
 do -- Remove the previous run before it can fight with the new one.
 	local ok, old = pcall(function()
@@ -2981,28 +2981,193 @@ function Window:_buildToasts()
 		ZIndex = 50,
 	}, self.win)
 
+	self:_buildRestoreButton()
+end
+
+-- ==========================================================================
+-- Floating restore button: shown while the hub is minimized or hidden.
+-- ==========================================================================
+
+function Window:_restoreBounds()
+	local screen = self:_screenSize()
+	local size = 44
+	local top = 8
+	local bottom = 12
+	pcall(function()
+		local guiService = game:GetService("GuiService")
+		local inset = guiService:GetGuiInset()
+		if type(inset) == "table" and tonumber(inset.Y) and inset.Y > 0 then
+			-- Keep the button under the notch or island.
+			top = math.max(8, math.min(inset.Y, 60))
+		end
+	end)
+	local side = 0
+	if self._mode == "landscape" then
+		side = Metrics.sideInset()
+	end
+	local left = 8 + side
+	local right = math.max(left, screen.X - 8 - side - size)
+	local minY = top
+	local maxY = math.max(minY, screen.Y - bottom - size)
+	return left, right, minY, maxY, size, screen
+end
+
+function Window:_placeRestore(x, y, snap)
+	if not self.restoreHost then
+		return
+	end
+	local left, right, minY, maxY, size, screen = self:_restoreBounds()
+	if snap then
+		if x + size / 2 < screen.X / 2 then
+			x = left
+		else
+			x = right
+		end
+	end
+	x = Util.clamp(x, left, math.max(left, right))
+	y = Util.clamp(y, minY, math.max(minY, maxY))
+	self._buttonX = math.floor(x + 0.5)
+	self._buttonY = math.floor(y + 0.5)
+	self.restoreHost.Position = UDim2.fromOffset(self._buttonX, self._buttonY)
+	ENV.FIAS_BUTTON_POS = { X = self._buttonX, Y = self._buttonY }
+end
+
+function Window:_restorePlaceSaved()
+	local saved = ENV.FIAS_BUTTON_POS
+	local left, right, minY, maxY = self:_restoreBounds()
+	local sx, sy = nil, nil
+	if type(saved) == "table" then
+		sx = tonumber(saved.X)
+		sy = tonumber(saved.Y)
+	end
+	if sx and sy and sx >= left - 0.5 and sx <= right + 0.5 and sy >= minY - 0.5 and sy <= maxY + 0.5 then
+		self:_placeRestore(sx, sy, false)
+	else
+		-- Right edge, one third down.
+		self:_placeRestore(right, minY + (maxY - minY) / 3, true)
+	end
+end
+
+function Window:_syncRestoreVisibility()
+	if not self.restoreHost then
+		return
+	end
+	self.restoreHost.Visible = (self._visible == false) or (self._minimized == true)
+end
+
+function Window:_syncRestoreButton()
+	if not self.restoreHost then
+		return
+	end
+	local left, right, minY, maxY = self:_restoreBounds()
+	local x = Util.clamp(self._buttonX or right, left, math.max(left, right))
+	local y = Util.clamp(self._buttonY or minY, minY, maxY)
+	self:_placeRestore(x, y, false)
+	self:_syncRestoreVisibility()
+end
+
+function Window:_buildRestoreButton()
 	self.chevronGui = self:_freshGui(self._guiName .. "Restore")
-	self.restoreButton = Util.new("TextButton", {
-		Name = "Restore",
-		BackgroundColor3 = Theme.Accent,
+	pcall(function()
+		self.chevronGui.Name = "FightSchoolUIRestore"
+		self.chevronGui.DisplayOrder = 10
+	end)
+	local size = 44
+	self.restoreHost = Util.new("Frame", {
+		Name = "RestoreHost",
+		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
-		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, -10, 0.5, 0),
-		Size = UDim2.fromOffset(40, 40),
-		Text = "",
-		AutoButtonColor = false,
+		Position = UDim2.fromOffset(0, 0),
+		Size = UDim2.fromOffset(size, size),
 		Visible = false,
 		ZIndex = 2,
 	}, self.chevronGui)
-	Util.corner(self.restoreButton, 20)
-	Util.stroke(self.restoreButton, Theme.White, 1, 0.75)
-	local icon = Icons.draw(self.restoreButton, "chevron", 18, Theme.White)
-	icon.Position = UDim2.fromOffset(11, 11)
-	icon.Rotation = 90
-	self.restoreButton.MouseButton1Click:Connect(function()
-		if not self._dead then
+	local shadow = Util.new("Frame", {
+		Name = "RestoreShadow",
+		BackgroundColor3 = Color3.fromRGB(0, 0, 0),
+		BackgroundTransparency = 0.6,
+		BorderSizePixel = 0,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0.5, 0, 0.5, 2),
+		Size = UDim2.new(1, 6, 1, 6),
+		ZIndex = 1,
+	}, self.restoreHost)
+	Util.corner(shadow, 24)
+	self.restoreButton = Util.new("TextButton", {
+		Name = "Restore",
+		BackgroundColor3 = Theme.Panel,
+		BackgroundTransparency = 0,
+		BorderSizePixel = 0,
+		Size = UDim2.fromScale(1, 1),
+		Text = "",
+		AutoButtonColor = false,
+		ZIndex = 2,
+	}, self.restoreHost)
+	Util.corner(self.restoreButton, 22)
+	Util.stroke(self.restoreButton, Theme.Line, 1, 0.35)
+	local icon = Icons.draw(self.restoreButton, "shield", 20, Theme.Accent)
+	icon.Position = UDim2.fromOffset(12, 12)
+
+	self:_restorePlaceSaved()
+
+	local dragging = false
+	local startMouse = nil
+	local startX, startY = 0, 0
+	local startClock = 0
+	local moved = 0
+
+	self.restoreButton.InputBegan:Connect(function(input)
+		if self._dead then
+			return
+		end
+		local kind = input.UserInputType
+		if kind ~= Enum.UserInputType.MouseButton1 and kind ~= Enum.UserInputType.Touch then
+			return
+		end
+		dragging = true
+		moved = 0
+		startMouse = Util.mousePosition(input)
+		startX = self._buttonX or 0
+		startY = self._buttonY or 0
+		startClock = os.clock()
+	end)
+
+	UIS.InputChanged:Connect(function(input)
+		if self._dead or not dragging then
+			return
+		end
+		local kind = input.UserInputType
+		if kind ~= Enum.UserInputType.MouseMovement and kind ~= Enum.UserInputType.Touch then
+			return
+		end
+		local now = Util.mousePosition(input)
+		local dx = now.X - startMouse.X
+		local dy = now.Y - startMouse.Y
+		local distance = math.sqrt(dx * dx + dy * dy)
+		if distance > moved then
+			moved = distance
+		end
+		-- Follow the finger or cursor one to one.
+		self:_placeRestore(startX + dx, startY + dy, false)
+	end)
+
+	UIS.InputEnded:Connect(function(input)
+		if self._dead or not dragging then
+			return
+		end
+		local kind = input.UserInputType
+		if kind ~= Enum.UserInputType.MouseButton1 and kind ~= Enum.UserInputType.Touch then
+			return
+		end
+		dragging = false
+		local held = (os.clock() - startClock) * 1000
+		if moved <= 8 and held <= 250 then
+			-- A tap, not a drag.
+			self:Minimize(false)
 			self:SetVisible(true)
 			self:Notify({ Title = "FIAS HUB", Content = "Window restored.", Type = "info" })
+		else
+			self:_placeRestore(self._buttonX or 0, self._buttonY or 0, true)
 		end
 	end)
 end
@@ -3131,6 +3296,7 @@ function Window:_applyLayout()
 	-- Fit by measurement, so a wrong viewport report cannot leave the window
 	-- bigger than the real screen.
 	self:_fitMeasured()
+	self:_syncRestoreButton()
 end
 
 -- ==========================================================================
@@ -3795,6 +3961,14 @@ function Window:Minimize(state)
 		self.chipList.Visible = false
 		self.console.Visible = false
 	end
+	-- Minimized: the floating button stands in for the window.
+	if self.win then
+		self.win.Visible = not state
+		if not state then
+			self.win.Visible = self._visible ~= false
+		end
+	end
+	self:_syncRestoreVisibility()
 	local target = state and Metrics.HEADER or self._dh
 	self._scaleObj.Scale = self._scale
 	Util.tween(self.win, { Size = UDim2.fromOffset(self._dw, target) }, 0.22, Enum.EasingStyle.Quart)
@@ -6818,9 +6992,7 @@ function Window:SetVisible(state)
 			self.blur.Enabled = state and self._blurEnabled ~= false
 		end)
 	end
-	if self.restoreButton then
-		self.restoreButton.Visible = not state
-	end
+	self:_syncRestoreVisibility()
 	if not state then
 		self:_closePopup()
 	end

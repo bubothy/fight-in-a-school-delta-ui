@@ -22,8 +22,8 @@
 ]]
 
 local GAME_ID = 17698425045
-local SCRIPT_VERSION = "1.1.6"
-local CACHE_VERSION = "1.8"
+local SCRIPT_VERSION = "1.2.0"
+local CACHE_VERSION = "1.9"
 local LIBRARY_URL = "https://raw.githubusercontent.com/bubothy/fight-in-a-school-delta-ui/main/FightSchoolUI.lua"
 local ENV = (getgenv and getgenv()) or _G
 
@@ -204,74 +204,351 @@ function Game:Root(player)
 	return nil
 end
 
-function Game:ScanRemotes(force)
+-- ==========================================================================
+-- Remote discovery. Measure the tree, then score the names. No guessing.
+-- ==========================================================================
+
+function Game:IndexRemotes(force)
 	local now = os.clock()
-	if not force and self.scanCount > 0 and (now - self.lastScan) < 5 then
+	if not force and self.indexed and (now - (self.lastIndex or 0)) < 5 then
 		return
 	end
 	self.remotes = {}
-	self.scanCount = self.scanCount + 1
+	self.remoteByName = {}
+	self.remoteByPath = {}
+	self.entryByInstance = {}
+	self.signatures = {}
+	self._matchCache = {}
+	self.lastIndex = now
+	self.indexed = true
+	self.scanCount = (self.scanCount or 0) + 1
 	self.lastScan = now
-	pcall(function()
-		for _, object in ipairs(ReplicatedStorage:GetDescendants()) do
+
+	local count = 0
+	local function scan(root, prefix, depth)
+		if not root or depth > 8 or count > 6000 then
+			return
+		end
+		local ok, list = pcall(function()
+			return root:GetDescendants()
+		end)
+		if not ok or not list then
+			return
+		end
+		for _, object in ipairs(list) do
+			count = count + 1
+			if count > 6000 then
+				return
+			end
 			local okClass, isRemote = pcall(function()
-				return object:IsA("RemoteEvent") or object:IsA("RemoteFunction") or object:IsA("UnreliableRemoteEvent")
+				return object:IsA("RemoteEvent") or object:IsA("UnreliableRemoteEvent") or object:IsA("RemoteFunction")
 			end)
 			if okClass and isRemote then
-				table.insert(self.remotes, {
-					name = object.Name,
-					lower = string.lower(object.Name),
-					object = object,
-					class = object.ClassName,
-				})
+				local kind = "RemoteEvent"
+				pcall(function()
+					if object:IsA("RemoteFunction") then
+						kind = "RemoteFunction"
+					elseif object:IsA("UnreliableRemoteEvent") then
+						kind = "UnreliableRemoteEvent"
+					end
+				end)
+				local path = prefix .. "." .. tostring(object.Name)
+				local entry = {
+					Kind = kind,
+					Name = object.Name,
+					Path = path,
+					Instance = object,
+					Lower = string.lower(tostring(object.Name)),
+				}
+				table.insert(self.remotes, entry)
+				self.remoteByPath[path] = entry
+				self.entryByInstance[object] = entry
+				if not self.remoteByName[object.Name] then
+					self.remoteByName[object.Name] = entry
+				end
+				if not self.remoteByName[entry.Lower] then
+					self.remoteByName[entry.Lower] = entry
+				end
 			end
+		end
+	end
+
+	pcall(function()
+		scan(ReplicatedStorage, ReplicatedStorage.Name, 0)
+	end)
+	pcall(function()
+		local replicatedFirst = game:GetService("ReplicatedFirst")
+		scan(replicatedFirst, replicatedFirst.Name, 0)
+	end)
+	pcall(function()
+		scan(Workspace, "workspace", 0)
+	end)
+	pcall(function()
+		if LP then
+			local playerGui = LP:FindFirstChild("PlayerGui")
+			scan(playerGui, tostring(LP.Name) .. ".PlayerGui", 0)
 		end
 	end)
+	self:InstallRecorder()
 end
 
--- Find a remote by name patterns. Exact names win over partial names, and
--- RemoteEvents win over RemoteFunctions, because a feature fires, not invokes.
+function Game:ScanRemotes(force)
+	self:IndexRemotes(force)
+end
+
+function Game:MatchRemote(...)
+	local keywords = { ... }
+	local key = table.concat(keywords, "|")
+	self._matchCache = self._matchCache or {}
+	local cached = self._matchCache[key]
+	if cached ~= nil then
+		if cached == false then
+			return nil
+		end
+		return cached
+	end
+	self:IndexRemotes()
+	local best, bestScore = nil, 0
+	for _, entry in ipairs(self.remotes) do
+		local score = 0
+		local lowerPath = string.lower(entry.Path)
+		for _, word in ipairs(keywords) do
+			local needle = string.lower(tostring(word))
+			if string.find(entry.Lower, needle, 1, true) then
+				score = score + 3
+			end
+			if string.find(lowerPath, needle, 1, true) then
+				score = score + 1
+			end
+		end
+		if entry.Kind == "RemoteFunction" then
+			score = score - 1
+		end
+		if score > bestScore then
+			best, bestScore = entry, score
+		end
+	end
+	-- A name hit is worth 3. Below that the match is only in a path, so skip.
+	if bestScore < 3 then
+		best = nil
+	end
+	self._matchCache[key] = best or false
+	if best then
+		self._mapping = self._mapping or {}
+		self._mapping[key] = best.Path
+		local label = self._currentFeature
+		if label then
+			self._chosen = self._chosen or {}
+			if not self._chosen[label] then
+				self._chosen[label] = best.Path
+				if Script.Win then
+					Script.Win:Log(tostring(label) .. " -> " .. best.Path, "info")
+				end
+			end
+		end
+	end
+	return best
+end
+
+-- Backwards compatible: returns the instance, or nil.
 function Game:Remote(...)
-	self:ScanRemotes()
-	local patterns = { ... }
-	for _, pattern in ipairs(patterns) do
-		local needle = string.lower(tostring(pattern))
-		for _, entry in ipairs(self.remotes) do
-			if entry.lower == needle and entry.class ~= "RemoteFunction" then
-				return entry.object
-			end
-		end
-	end
-	for _, pattern in ipairs(patterns) do
-		local needle = string.lower(tostring(pattern))
-		for _, entry in ipairs(self.remotes) do
-			if string.find(entry.lower, needle, 1, true) and entry.class ~= "RemoteFunction" then
-				return entry.object
-			end
-		end
-	end
-	for _, pattern in ipairs(patterns) do
-		local needle = string.lower(tostring(pattern))
-		for _, entry in ipairs(self.remotes) do
-			if string.find(entry.lower, needle, 1, true) then
-				return entry.object
-			end
-		end
+	local entry = self:MatchRemote(...)
+	if entry then
+		return entry.Instance
 	end
 	return nil
 end
 
+function Game:RequireRemote(label, ...)
+	local entry = self:MatchRemote(...)
+	if not entry then
+		return nil, nil
+	end
+	self._chosen = self._chosen or {}
+	if not self._chosen[label] then
+		self._chosen[label] = entry.Path
+		if Script.Win then
+			Script.Win:Log(tostring(label) .. " -> " .. entry.Path, "info")
+		end
+	end
+	return entry.Instance, entry.Path
+end
+
+local function valueText(value)
+	local ok, text = pcall(tostring, value)
+	if not ok then
+		text = "?"
+	end
+	text = tostring(text)
+	if #text > 40 then
+		text = string.sub(text, 1, 40) .. "..."
+	end
+	return text
+end
+
+function Game:RecordCall(entry, method, ...)
+	if not entry then
+		return
+	end
+	self.signatures = self.signatures or {}
+	local args = { ... }
+	local types = {}
+	for i = 1, #args do
+		local value = args[i]
+		local kind = nil
+		pcall(function()
+			if type(typeof) == "function" then
+				kind = typeof(value)
+			else
+				kind = type(value)
+			end
+		end)
+		types[i] = tostring(kind or type(value))
+	end
+	local list = self.signatures[entry.Path]
+	if not list then
+		list = {}
+		self.signatures[entry.Path] = list
+	end
+	table.insert(list, { n = #args, types = types, first = valueText(args[1]), method = method })
+	while #list > 20 do
+		table.remove(list, 1)
+	end
+end
+
+function Game:SignatureText(path)
+	local list = self.signatures and self.signatures[path]
+	local newest = list and list[#list]
+	if not newest then
+		return "(none yet)"
+	end
+	if newest.n == 0 then
+		return "()"
+	end
+	return "(" .. table.concat(newest.types, ", ") .. ")"
+end
+
+-- Wrap the calls the game code makes, so the real argument shape is recorded.
+function Game:InstallRecorder()
+	if self._recorder then
+		return
+	end
+	self._recorder = true
+	local hooked = false
+	local entries = self.entryByInstance or {}
+	pcall(function()
+		if type(getrawmetatable) ~= "function" then
+			error("no getrawmetatable")
+		end
+		local mt = getrawmetatable(game)
+		if type(mt) ~= "table" then
+			error("no game metatable")
+		end
+		local old = rawget(mt, "__namecall")
+		if type(old) ~= "function" then
+			error("no namecall")
+		end
+		local wrapper = function(instance, ...)
+			local method = getnamecallmethod()
+			if method == "FireServer" or method == "InvokeServer" then
+				local entry = entries[instance]
+				if entry then
+					pcall(Game.RecordCall, Game, entry, method, ...)
+				end
+			end
+			return old(instance, ...)
+		end
+		if type(newcclosure) == "function" then
+			wrapper = newcclosure(wrapper)
+		end
+		if type(setreadonly) == "function" then
+			setreadonly(mt, false)
+		end
+		mt.__namecall = wrapper
+		if type(setreadonly) == "function" then
+			setreadonly(mt, true)
+		end
+		hooked = true
+	end)
+	if hooked then
+		return
+	end
+	-- Fallback for a stub or an executor without a metatable hook.
+	for _, entry in ipairs(self.remotes or {}) do
+		pcall(function()
+			local object = entry.Instance
+			local original = object.FireServer
+			if type(original) == "function" then
+				object.FireServer = function(_, ...)
+					pcall(Game.RecordCall, Game, entry, "FireServer", ...)
+					return original(object, ...)
+				end
+			end
+			local invoke = object.InvokeServer
+			if type(invoke) == "function" then
+				object.InvokeServer = function(_, ...)
+					pcall(Game.RecordCall, Game, entry, "InvokeServer", ...)
+					return invoke(object, ...)
+				end
+			end
+		end)
+	end
+end
+
+function Game:Fail(feature, reason)
+	reason = tostring(reason or "Not available in this game build")
+	if Script.Win then
+		Script.Win:Log("[FIAS] " .. tostring(feature and feature.Name or "Feature") .. " unavailable: " .. reason, "warn")
+		if feature and feature.Flag then
+			Script.Win:SetFlag(feature.Flag, false)
+		end
+		if feature and feature.Card and feature.Card._descLabel then
+			pcall(function()
+				feature.Card._descLabel.Text = "Unavailable - " .. reason
+			end)
+		elseif feature and feature.ToggleWidget and feature.ToggleWidget.Frame then
+			pcall(function()
+				local label = feature.ToggleWidget.Frame:FindFirstChild("FeatureName")
+				if label then
+					label.Text = tostring(feature.Name) .. " (Unavailable)"
+				end
+			end)
+		end
+	end
+end
+
+function Game:DumpRemotes()
+	self:IndexRemotes()
+	local lines = { "FIAS remote index: " .. tostring(#self.remotes) .. " remotes" }
+	for _, entry in ipairs(self.remotes) do
+		local verb = (entry.Kind == "RemoteFunction") and "invoke" or "fire"
+		table.insert(lines, entry.Path .. "  " .. verb .. "  " .. self:SignatureText(entry.Path))
+	end
+	table.insert(lines, "Chosen mapping:")
+	local chosen = self._chosen or {}
+	local any = false
+	for label, path in pairs(chosen) do
+		any = true
+		table.insert(lines, tostring(label) .. " -> " .. tostring(path))
+	end
+	if not any then
+		table.insert(lines, "(no feature has matched a remote yet)")
+	end
+	return table.concat(lines, "\n")
+end
+
+local unpackArgs = table.unpack or unpack
+
 function Game:Fire(remote, ...)
-	if not remote then
+	if not remote or type(unpackArgs) ~= "function" then
 		return false
 	end
 	local args = { ... }
 	local ok = pcall(function()
 		if remote:IsA("RemoteFunction") then
-			remote:InvokeServer(unpack(args))
-		else
-			remote:FireServer(unpack(args))
+			return remote:InvokeServer(unpackArgs(args))
 		end
+		return remote:FireServer(unpackArgs(args))
 	end)
 	return ok
 end
@@ -300,9 +577,58 @@ function Game:Teleport(position)
 	if not root or not position then
 		return false
 	end
+	-- Remember the place we left, so a Back button can return to it.
+	pcall(function()
+		Script.ReturnPoint = root.Position + Vector3.new(0, 3, 0)
+	end)
 	return pcall(function()
 		root.CFrame = CFrame.new(position)
 	end)
+end
+
+local PLACE_WORDS = {
+	"spawn", "arena", "school", "shop", "store", "quest", "boss", "dojo",
+	"gym", "ring", "portal", "location", "point", "zone", "park", "street",
+	"cafeteria", "library",
+}
+
+-- Places the map itself names. This is measured from workspace, not guessed.
+function Game:MapLocations()
+	local found = {}
+	local seen = {}
+	pcall(function()
+		for _, object in ipairs(Workspace:GetDescendants()) do
+			if #found >= 8 then
+				break
+			end
+			local name = tostring(object.Name)
+			local lower = string.lower(name)
+			for _, word in ipairs(PLACE_WORDS) do
+				if string.find(lower, word, 1, true) then
+					local position = nil
+					local okPart, isPart = pcall(function()
+						return object:IsA("BasePart")
+					end)
+					if okPart and isPart then
+						pcall(function()
+							position = object.Position
+						end)
+					else
+						pcall(function()
+							position = object:GetPivot().Position
+						end)
+					end
+					local key = name .. "|" .. tostring(position)
+					if position and not seen[key] then
+						seen[key] = true
+						table.insert(found, { name = name, position = position + Vector3.new(0, 4, 0) })
+					end
+					break
+				end
+			end
+		end
+	end)
+	return found
 end
 
 function Game:PlayerCharacters()
@@ -757,7 +1083,9 @@ local function setFeature(feature, enabled)
 
 	local ctx = Ctx.new(feature)
 	feature._ctx = ctx
+	Game._currentFeature = feature.Name
 	local ok, err = pcall(feature.Start, ctx)
+	Game._currentFeature = nil
 	if not ok then
 		feature._on = false
 		feature._ctx = nil
@@ -773,9 +1101,23 @@ local function setFeature(feature, enabled)
 		feature._ctx = nil
 		ctx:Cleanup()
 		if Script.Win then
-			Script.Win:Log("[FIAS] " .. feature.Name .. ": " .. tostring(ctx._unavailable), "warn")
-			Script.Win:Notify({ Title = feature.Name, Content = ctx._unavailableToast or "Not available in this game build", Type = "warn" })
+			local stated = tostring(ctx._unavailable)
+			local reason = ctx._unavailableToast or "Not available in this game build"
+			Script.Win:Log("[FIAS] " .. feature.Name .. " unavailable: " .. stated, "warn")
+			Script.Win:Notify({ Title = feature.Name, Content = reason, Type = "warn" })
 			Script.Win:SetFlag(feature.Flag, false)
+			if feature.Card and feature.Card._descLabel then
+				pcall(function()
+					feature.Card._descLabel.Text = "Unavailable - " .. reason
+				end)
+			elseif feature.ToggleWidget and feature.ToggleWidget.Frame then
+				pcall(function()
+					local label = feature.ToggleWidget.Frame:FindFirstChild("FeatureName")
+					if label then
+						label.Text = tostring(feature.Name) .. " (Unavailable)"
+					end
+				end)
+			end
 		end
 	end
 end
@@ -2809,6 +3151,81 @@ define("Teleport", "Click Teleport", {
 -- Player
 -- ==========================================================================
 
+define("Movement", "Spin", {
+	Desc = "Spin the character in place.",
+	Options = {
+		{ type = "slider", Name = "Speed", Min = 1, Max = 30, Default = 8, Step = 1, Suffix = " rps" },
+	},
+	Start = function(ctx)
+		ctx:Every(0, function()
+			local root = Game:Root()
+			if not root then
+				return
+			end
+			local speed = ctx:Number("Speed", 8)
+			pcall(function()
+				root.CFrame = root.CFrame * CFrame.Angles(0, math.rad(speed * 6), 0)
+			end)
+		end)
+	end,
+})
+
+define("Teleport", "Nearest Player", {
+	Desc = "Teleport to the closest other player.",
+	Button = true,
+	Action = function()
+		local target = Game:Nearest(500, { players = true, npcs = false, ignoreKnocked = false })
+		if not target or not target.root then
+			return false, "No other player on this server"
+		end
+		local ok = Game:Teleport(target.root.Position + Vector3.new(0, 3, 0))
+		if not ok then
+			return false, "The character is not loaded"
+		end
+		return true, "Teleported to " .. tostring(target.player and target.player.Name or "the nearest player")
+	end,
+})
+
+define("Teleport", "Back", {
+	Desc = "Return to the place you were before the last teleport.",
+	Button = true,
+	Action = function()
+		local spot = Script.ReturnPoint
+		if not spot then
+			return false, "No saved return point yet"
+		end
+		local ok = Game:Teleport(spot)
+		if not ok then
+			return false, "The character is not loaded"
+		end
+		return true, "Moved back"
+	end,
+})
+
+define("Player", "Respawn", {
+	Desc = "End the character so the game loads a new one.",
+	Button = true,
+	Action = function()
+		local humanoid = Game:Humanoid()
+		if not humanoid then
+			return false, "The character is not loaded"
+		end
+		pcall(function()
+			humanoid.Health = 0
+		end)
+		local ok = pcall(function()
+			LP:LoadCharacter()
+		end)
+		if humanoid.Health and humanoid.Health <= 0 then
+			return true, "Character reset"
+		end
+		if ok then
+			return true, "Respawned"
+		end
+		return false, "The game does not allow a respawn from the client"
+	end,
+})
+
 define("Player", "Player List", {
 	Desc = "Names, health and distance in a text line.",
 	Start = function(ctx)
@@ -3249,9 +3666,88 @@ Script.Win = UI:CreateWindow({
 		-- the single exit path, so nothing extra belongs here.
 	end,
 })
+-- Measure the remote tree before the UI is built, then again once the game
+-- has had a moment to stream its folders in.
+Game:IndexRemotes(true)
+if task and type(task.delay) == "function" then
+	task.delay(3, function()
+		pcall(function()
+			Game:IndexRemotes(true)
+		end)
+	end)
+end
+
 local Win = Script.Win
 
 Win:Log("FIAS HUB " .. SCRIPT_VERSION .. " for game " .. tostring(GAME_ID), "info")
+Win:Log("Remote index: " .. tostring(#Game.remotes) .. " remotes found", "info")
+
+do
+	local teleportCategory = Win:GetCategory("Teleport")
+	if teleportCategory then
+		local spots = Game:MapLocations()
+		local card = teleportCategory:CreateCard({
+			Title = "Map Locations",
+			Desc = #spots > 0 and (tostring(#spots) .. " places named in workspace") or "No named place in workspace yet",
+		})
+		for _, spot in ipairs(spots) do
+			card:Button({
+				Name = spot.name,
+				Callback = function()
+					local ok = Game:Teleport(spot.position)
+					Win:Notify({
+						Title = spot.name,
+						Content = ok and "Moved" or "The character is not loaded",
+						Type = ok and "success" or "warn",
+					})
+				end,
+			})
+		end
+		if #spots == 0 then
+			card:Label({
+				Text = "No part or model in workspace has a place name. This card fills when the map streams in.",
+				Height = 40,
+			})
+		end
+	end
+end
+
+do
+	local utility = Win:GetCategory("Utility")
+	if utility then
+		local card = utility:CreateCard({
+			Title = "Remote Dump",
+			Desc = "Every remote, the call shape seen so far, and the chosen mapping.",
+		})
+		card:Button({
+			Name = "Log to console",
+			Callback = function()
+				local text = Game:DumpRemotes()
+				for line in string.gmatch(text .. "\n", "([^\n]*)\n") do
+					Win:Log(line, "info")
+				end
+				Win:Notify({ Title = "Remote Dump", Content = tostring(#Game.remotes) .. " remotes logged", Type = "success" })
+			end,
+		})
+		card:Button({
+			Name = "Copy to clipboard",
+			Callback = function()
+				local clip = ENV.setclipboard or setclipboard
+				if type(clip) ~= "function" then
+					Win:Notify({ Title = "Clipboard", Content = "No setclipboard in this executor", Type = "warn" })
+					return
+				end
+				local text = Game:DumpRemotes()
+				local ok = pcall(clip, text)
+				Win:Notify({
+					Title = "Clipboard",
+					Content = ok and "Remote dump copied" or "The clipboard refused the text",
+					Type = ok and "success" or "warn",
+				})
+			end,
+		})
+	end
+end
 if not Script.PlaceOk then
 	Win:Notify({ Title = "Wrong place", Content = "This build targets Fight In A School (17698425045).", Type = "warn" })
 end
@@ -3349,6 +3845,7 @@ local function buildFeature(spec)
 	end
 	if spec.Button then
 		local card = category:CreateCard({ Title = spec.Name, Desc = spec.Desc })
+		spec.Card = card
 		card:Button({
 			Name = "Run",
 			Primary = true,
@@ -3392,6 +3889,7 @@ local function buildFeature(spec)
 	end
 
 	local card = category:CreateCard({ Title = spec.Name, Desc = spec.Desc })
+	spec.Card = card
 	spec.ToggleWidget = card:Toggle({
 		Name = "Enable",
 		Desc = nil,
@@ -3477,7 +3975,7 @@ if settings then
 		Text = "FIAS HUB " .. SCRIPT_VERSION
 			.. "\nTargets game build 17698425045 (Fight In A School)."
 			.. "\nSome features fall back as unavailable when this build lacks the remote or value."
-			.. "\nInterface: FightSchoolUI v1.8. Credit: bubothy",
+			.. "\nInterface: FightSchoolUI v1.9. Credit: bubothy",
 		Height = 86,
 	})
 end
