@@ -52,14 +52,25 @@ Run the script a second time. The library removes the old window with the same
 
 ## Phone use
 
-- The library checks `UserInputService.TouchEnabled` and the screen shape.
-  Portrait is a screen under 600 px wide. Landscape is a touch device held
-  sideways (under 520 px tall and wider than it is tall), or any window under
-  960 by 520.
+- The library checks `UserInputService.TouchEnabled`. On a touch device it
+  decides only by shape: wider than tall is landscape, taller than wide is
+  portrait, and a nearly square screen (ratio 0.95 to 1.05) is portrait. No
+  height or width cap is used, so a screen that reports many pixels still gets
+  the right layout. A screen under 600 px wide is portrait. A device with no
+  touch input keeps the desktop layout, with the old wide and short window
+  rules as a fallback.
+- To force a layout from Delta, run `_G.FIAS_UI_MODE = "landscape"` before the
+  script, or set the `FIAS_UI_MODE` attribute on `ReplicatedStorage`. The
+  values are `portrait`, `landscape` and `desktop`. A forced value wins over
+  the shape check.
+- The hub console prints the chosen layout on start and on every rotation:
+  `UI mode: landscape  viewport: 2532x1170  scale: 1.00`.
 - The window is the screen minus a 6 px margin on every side, in both
   orientations. It is centred, so it never starts under the notch or ends off
   the screen. The scale may drop to 0.34 to fit, and the desktop minimum sizes
-  do not apply on a phone.
+  do not apply on a phone. The scale stops at 1, so on a screen that reports a
+  full pixel size (for example 1170 x 2532) the window still fills the screen
+  and text stays 11 to 15 px of the viewport.
 - Portrait: a 46 px header, a 46 px category row that scrolls left to right,
   one content column and a 24 px status bar. Rows are 40 px with 4 px gaps.
 - Landscape, such as 844 x 390 on an iPhone 14 held sideways: a 40 px header,

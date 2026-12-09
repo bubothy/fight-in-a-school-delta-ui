@@ -67,7 +67,7 @@
 ]]
 
 local ENV = (getgenv and getgenv()) or _G
-local VERSION = "1.6"
+local VERSION = "1.7"
 
 do -- Remove the previous run before it can fight with the new one.
 	local ok, old = pcall(function()
@@ -2158,29 +2158,73 @@ function Metrics.viewport()
 end
 
 function Metrics.touch()
-	local touch = false
-	pcall(function()
-		touch = UIS.TouchEnabled == true and UIS.KeyboardEnabled ~= true
+	-- true: a touch device. false: no touch input. nil: the check failed.
+	local ok, touch, keyboard = pcall(function()
+		return UIS.TouchEnabled, UIS.KeyboardEnabled
 	end)
-	return touch
+	if not ok or type(touch) ~= "boolean" then
+		return nil
+	end
+	if touch ~= true or keyboard == true then
+		return false
+	end
+	return true
+end
+
+function Metrics.overrideMode()
+	-- A wrong guess can be forced from Delta with one line:
+	-- _G.FIAS_UI_MODE = "landscape"
+	-- or by setting the FIAS_UI_MODE attribute on ReplicatedStorage.
+	local value = nil
+	pcall(function()
+		local rs = game:GetService("ReplicatedStorage")
+		if rs then
+			value = rs:GetAttribute("FIAS_UI_MODE")
+		end
+	end)
+	if type(value) ~= "string" then
+		value = ENV and ENV.FIAS_UI_MODE
+	end
+	if type(value) ~= "string" then
+		return nil
+	end
+	local lower = string.lower(value)
+	if lower == "portrait" or lower == "landscape" or lower == "desktop" then
+		return lower
+	end
+	return nil
 end
 
 function Metrics.mode(vp)
 	vp = vp or Metrics.viewport()
-	-- The portrait rule is unchanged: a narrow screen is a phone.
+	local forced = Metrics.overrideMode()
+	if forced then
+		return forced
+	end
+	-- A touch device is a phone. Decide by shape only, never by a size cap,
+	-- because a high density screen can be more than 520 px tall sideways.
+	local touch = Metrics.touch()
+	if touch == true then
+		local ratio = vp.X / math.max(vp.Y, 1)
+		-- A nearly square screen counts as portrait.
+		if ratio >= 0.95 and ratio <= 1.05 then
+			return "portrait"
+		end
+		if vp.X > vp.Y then
+			return "landscape"
+		end
+		return "portrait"
+	end
+	-- Narrow screenshot or window: portrait, as before.
 	if vp.X < 600 then
 		return "portrait"
 	end
-	-- A touch device held sideways is a landscape phone.
-	if Metrics.touch() and vp.Y < 520 and vp.X > vp.Y then
+	-- No touch input, or the touch check failed: keep the old size rules.
+	if vp.X > vp.Y and vp.Y < 520 then
 		return "landscape"
 	end
-	-- A wide, short window is a phone on its side even without touch input.
 	if vp.X < 960 and vp.Y < 520 then
 		return "landscape"
-	end
-	if Metrics.touch() then
-		return "portrait"
 	end
 	return "desktop"
 end
@@ -2329,6 +2373,7 @@ function Window:_init(opts)
 	self:_createDefaultCategories()
 	self:_selectCategory("Combat", true)
 	self:_applyLayout()
+	self:_logMode()
 	self:_bindLayoutSignals()
 	self:_startLoops()
 	self:_bindGlobalKeys()
@@ -3040,6 +3085,9 @@ function Window:_applyLayout()
 				card:_relayout()
 			end
 		end
+		if not Metrics._vpOverride then
+			self:_logMode()
+		end
 	end
 	self:_layoutSidebar()
 
@@ -3055,6 +3103,14 @@ function Window:_applyLayout()
 		self:_applySearch()
 	end
 	self._layingOut = false
+end
+
+function Window:_logMode()
+	if self._dead then
+		return
+	end
+	local vp = self._vp or Metrics.viewport()
+	self:Log(string.format("UI mode: %s  viewport: %dx%d  scale: %.2f", tostring(self._mode), Util.round(vp.X), Util.round(vp.Y), self._scale or 1), "info")
 end
 
 function Window:_styleText()
@@ -6859,11 +6915,11 @@ function Window:_selfCheck()
 		self:CheckOverlaps(Vector2.new(size[1], size[2]))
 	end
 	if self._mode == "portrait" then
-		for _, size in ipairs({ { 390, 844 }, { 393, 852 }, { 375, 667 } }) do
+		for _, size in ipairs({ { 390, 844 }, { 393, 852 }, { 375, 667 }, { 320, 568 }, { 1170, 2532 } }) do
 			self:CheckPhoneFit(Vector2.new(size[1], size[2]))
 		end
 	elseif self._mode == "landscape" then
-		for _, size in ipairs({ { 844, 390 }, { 852, 393 }, { 667, 375 } }) do
+		for _, size in ipairs({ { 844, 390 }, { 852, 393 }, { 667, 375 }, { 2532, 1170 } }) do
 			self:CheckPhoneFit(Vector2.new(size[1], size[2]))
 		end
 	end
