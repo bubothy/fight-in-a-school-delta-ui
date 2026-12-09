@@ -23,7 +23,7 @@
 
 local GAME_ID = 17698425045
 local SCRIPT_VERSION = "1.1.0"
-local CACHE_VERSION = "1.1"
+local CACHE_VERSION = "1.2"
 local LIBRARY_URL = "https://raw.githubusercontent.com/bubothy/fight-in-a-school-delta-ui/main/FightSchoolUI.lua"
 local ENV = (getgenv and getgenv()) or _G
 
@@ -3477,7 +3477,7 @@ if settings then
 		Text = "FIAS HUB " .. SCRIPT_VERSION
 			.. "\nTargets game build 17698425045 (Fight In A School)."
 			.. "\nSome features fall back as unavailable when this build lacks the remote or value."
-			.. "\nInterface: FightSchoolUI v1.1. Credit: bubothy",
+			.. "\nInterface: FightSchoolUI v1.2. Credit: bubothy",
 		Height = 86,
 	})
 end

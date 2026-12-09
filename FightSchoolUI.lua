@@ -67,7 +67,7 @@
 ]]
 
 local ENV = (getgenv and getgenv()) or _G
-local VERSION = "1.1"
+local VERSION = "1.2"
 
 do -- Remove the previous run before it can fight with the new one.
 	local ok, old = pcall(function()
