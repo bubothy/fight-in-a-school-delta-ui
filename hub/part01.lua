@@ -1,7 +1,7 @@
 --[[ MobileHub.lua - Fight In A School mobile hub.
 	One file, one ScreenGui, fixed offsets only: no UIScale, no AutomaticSize,
 	no pages, no AbsoluteSize maths. All card maths is in layoutChunks().
-	Every icon is drawn from Frames: no image id, no emoji, no texture.
+	Icon images come from icons.lua; drawn Frames are the fallback.
 	load.lua downloads this file and calls MobileHub.Run().
 	MobileHub.Build(width) is the same build with a forced root width (tests). ]]
 
@@ -92,7 +92,7 @@ local function gradient(inst, fromColor, toColor, rotation)
 	local g = Instance.new("UIGradient")
 	g.Rotation = rotation or 90
 	if fromColor and toColor then
-		g.Color = NumberSequence.new({ NumberSequenceKeypoint.new(0, fromColor), NumberSequenceKeypoint.new(1, toColor) })
+		g.Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, fromColor), ColorSequenceKeypoint.new(1, toColor) })
 	end
 	g.Parent = inst
 	return g
