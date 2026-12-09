@@ -67,7 +67,7 @@
 ]]
 
 local ENV = (getgenv and getgenv()) or _G
-local VERSION = "1.5"
+local VERSION = "1.6"
 
 do -- Remove the previous run before it can fight with the new one.
 	local ok, old = pcall(function()
@@ -2037,6 +2037,18 @@ local PHONE_DIMS = {
 	CHIP = 36, TOP = 8, BOTTOM = 12, MARGIN = 6, HDR_BTN = 36,
 }
 
+-- Phone held sideways: short header, a 132 wide sidebar in place of the chip
+-- row, a 20 px status bar, 34 px rows, and 6 px at the top and the bottom.
+-- SIDE is the safe edge kept free at the left and right, where the notch sits.
+local LAND_DIMS = {
+	HEADER = 40, STATUS = 20, CHIPS = 0, PAD = 10, GAP = 8,
+	ROW = 34, ROW_GAP = 4, CARD_GAP = 8, CARD_PAD = 10,
+	BUTTON = 32, FEATURE = 32, LABEL = 18, SECTION = 24, DIVIDER = 12,
+	CHIP = 32, TOP = 6, BOTTOM = 6, MARGIN = 6, HDR_BTN = 32,
+	SIDEBAR = 132, SIDE = 12, ICON = 18,
+	SIDEBAR_ROW = 30, SIDEBAR_STRIDE = 32,
+}
+
 local Metrics = {
 	HEADER = 52,
 	STATUS = 34,
@@ -2051,22 +2063,40 @@ local Metrics = {
 	MAX_W = 980,
 	MAX_H = 660,
 	PHONE_DESIGN_W = 378,
+	LAND_DESIGN_H = 378,
 	PHONE_MARGIN = 6,
 	PHONE_MIN_SCALE = 0.34,
 	MIN_CARD_W = 300,
+	LAND_CARD_COLS_AT = 620,
+	LAND_SIDE = 12,
+	LAND_SIDE_MAX = 60,
 }
 
-function Metrics.dims(phone)
-	if not phone then
-		return DESKTOP_DIMS
+function Metrics.normalizeMode(value)
+	if value == "portrait" or value == "landscape" or value == "desktop" then
+		return value
+	end
+	if value == true then
+		return "portrait"
+	end
+	return "desktop"
+end
+
+function Metrics.dims(mode)
+	mode = Metrics.normalizeMode(mode)
+	local source = DESKTOP_DIMS
+	if mode == "portrait" then
+		source = PHONE_DIMS
+	elseif mode == "landscape" then
+		source = LAND_DIMS
 	end
 	local d = {}
-	for key, value in pairs(PHONE_DIMS) do
+	for key, value in pairs(source) do
 		d[key] = value
 	end
-	-- Keep 8 px as the minimum top space, and grow it when the device reports
-	-- a notch, so the header buttons never sit under it.
-	if Metrics.phoneTop and Metrics.phoneTop() > d.TOP then
+	-- Keep 8 px as the minimum top space in portrait, and grow it when the
+	-- device reports a notch, so the header buttons never sit under it.
+	if mode == "portrait" and Metrics.phoneTop and Metrics.phoneTop() > d.TOP then
 		d.TOP = Metrics.phoneTop()
 	end
 	return d
@@ -2084,12 +2114,30 @@ function Metrics.phoneTop()
 	return top
 end
 
-function Metrics.configure(phone)
-	local d = Metrics.dims(phone)
+function Metrics.sideInset()
+	-- Sideways the notch is on a side edge. Keep that edge free so no button
+	-- or label sits under it. 12 px is the minimum, grown from the inset when
+	-- the device reports one, and never more than LAND_SIDE_MAX.
+	local side = LAND_DIMS.SIDE
+	pcall(function()
+		local guiService = game:GetService("GuiService")
+		local inset = guiService:GetGuiInset()
+		if type(inset) == "table" and tonumber(inset.X) and inset.X > side then
+			side = math.min(inset.X, Metrics.LAND_SIDE_MAX)
+		end
+	end)
+	return side
+end
+
+function Metrics.configure(mode)
+	mode = Metrics.normalizeMode(mode)
+	local d = Metrics.dims(mode)
 	for key, value in pairs(d) do
 		Metrics[key] = value
 	end
-	Metrics._phoneDims = phone == true
+	Metrics.SIDEBAR = (mode == "landscape") and LAND_DIMS.SIDEBAR or 170
+	Metrics._mode = mode
+	Metrics._phoneDims = mode ~= "desktop"
 end
 
 function Metrics.rect(name, x, y, w, h)
@@ -2109,10 +2157,7 @@ function Metrics.viewport()
 	return Vector2.new(1280, 720)
 end
 
-function Metrics.isPhone(vp)
-	if vp.X < 600 then
-		return true
-	end
+function Metrics.touch()
 	local touch = false
 	pcall(function()
 		touch = UIS.TouchEnabled == true and UIS.KeyboardEnabled ~= true
@@ -2120,13 +2165,47 @@ function Metrics.isPhone(vp)
 	return touch
 end
 
-function Metrics.scaleFor(vp, phone, mul)
-	if phone then
+function Metrics.mode(vp)
+	vp = vp or Metrics.viewport()
+	-- The portrait rule is unchanged: a narrow screen is a phone.
+	if vp.X < 600 then
+		return "portrait"
+	end
+	-- A touch device held sideways is a landscape phone.
+	if Metrics.touch() and vp.Y < 520 and vp.X > vp.Y then
+		return "landscape"
+	end
+	-- A wide, short window is a phone on its side even without touch input.
+	if vp.X < 960 and vp.Y < 520 then
+		return "landscape"
+	end
+	if Metrics.touch() then
+		return "portrait"
+	end
+	return "desktop"
+end
+
+function Metrics.isPhone(vp)
+	return Metrics.mode(vp) ~= "desktop"
+end
+
+function Metrics.isLandscape(vp)
+	return Metrics.mode(vp) == "landscape"
+end
+
+function Metrics.scaleFor(vp, mode, mul)
+	mode = Metrics.normalizeMode(mode)
+	if mode == "portrait" then
 		-- Start from the screen width. The design is PHONE_DESIGN_W wide, so
 		-- the window leaves PHONE_MARGIN at each side. The old 0.62 floor made
 		-- a phone window wider than the screen, so the scale may now go down to
 		-- PHONE_MIN_SCALE.
 		local scale = (vp.X - Metrics.PHONE_MARGIN * 2) / Metrics.PHONE_DESIGN_W
+		return Util.clamp(scale, Metrics.PHONE_MIN_SCALE, 1) * (mul or 1)
+	elseif mode == "landscape" then
+		-- Sideways the short side is the height, so the design is
+		-- LAND_DESIGN_H tall and the scale keeps the same 6 px margin.
+		local scale = (vp.Y - Metrics.PHONE_MARGIN * 2) / Metrics.LAND_DESIGN_H
 		return Util.clamp(scale, Metrics.PHONE_MIN_SCALE, 1) * (mul or 1)
 	end
 	local scale = math.min(vp.X / 700, vp.Y / 460)
@@ -2134,11 +2213,13 @@ function Metrics.scaleFor(vp, phone, mul)
 end
 
 function Metrics.geometry(dw, dh, vp, mul)
-	local phone = Metrics.isPhone(vp)
-	local scale = Metrics.scaleFor(vp, phone, mul)
-	local d = Metrics.dims(phone)
+	local mode = Metrics.mode(vp)
+	local phone = mode ~= "desktop"
+	local scale = Metrics.scaleFor(vp, mode, mul)
+	local d = Metrics.dims(mode)
 	if phone then
-		-- The window is the screen minus the margin. No fixed size cap.
+		-- The window is the screen minus the margin, in both orientations.
+		-- No fixed size cap and no desktop minimums.
 		dw = math.max((vp.X - Metrics.PHONE_MARGIN * 2) / math.max(scale, 0.01), 200)
 		dh = math.max((vp.Y - Metrics.PHONE_MARGIN * 2) / math.max(scale, 0.01), 200)
 	else
@@ -2147,20 +2228,31 @@ function Metrics.geometry(dw, dh, vp, mul)
 		dw = Util.clamp(fitW * 0.96, Metrics.MIN_W, Metrics.MAX_W)
 		dh = Util.clamp(fitH * 0.95, Metrics.MIN_H, Metrics.MAX_H)
 	end
+	-- Sideways, keep the notch edge free inside the window.
+	local side = (mode == "landscape") and Metrics.sideInset() or 0
+	local innerW = math.max(dw - side * 2, 1)
 	local blocks = {}
-	blocks.header = Metrics.rect("Header", 0, d.TOP, dw, d.HEADER)
-	if phone then
+	blocks.header = Metrics.rect("Header", side, d.TOP, innerW, d.HEADER)
+	if mode == "portrait" then
 		local contentY = d.TOP + d.HEADER + d.CHIPS
 		local contentH = dh - contentY - d.BOTTOM - d.STATUS
 		blocks.chips = Metrics.rect("CategoryChips", 0, d.TOP + d.HEADER, dw, d.CHIPS)
 		blocks.content = Metrics.rect("Content", 0, contentY, dw, math.max(contentH, 1))
+	elseif mode == "landscape" then
+		-- Sidebar under the header, full height. Content sits beside it.
+		local bodyY = d.TOP + d.HEADER
+		local bodyH = math.max(dh - bodyY - d.BOTTOM - d.STATUS, 1)
+		blocks.sidebar = Metrics.rect("Sidebar", side, bodyY, d.SIDEBAR, bodyH)
+		blocks.content = Metrics.rect("Content", side + d.SIDEBAR, bodyY, math.max(innerW - d.SIDEBAR, 120), bodyH)
 	else
 		blocks.sidebar = Metrics.rect("Sidebar", 0, d.HEADER, Metrics.SIDEBAR, dh - d.HEADER - d.STATUS)
 		blocks.content = Metrics.rect("Content", Metrics.SIDEBAR, d.HEADER, math.max(dw - Metrics.SIDEBAR, 120), math.max(dh - d.HEADER - d.STATUS, 120))
 	end
-	blocks.status = Metrics.rect("StatusBar", 0, dh - d.BOTTOM - d.STATUS, dw, d.STATUS)
+	blocks.status = Metrics.rect("StatusBar", side, dh - d.BOTTOM - d.STATUS, innerW, d.STATUS)
 	return {
 		phone = phone,
+		mode = mode,
+		side = side,
 		dw = dw,
 		dh = dh,
 		scale = scale,
@@ -2228,8 +2320,9 @@ function Window:_init(opts)
 
 	-- Phone parts must be known before the cards and rows are built.
 	self._vp = Metrics.viewport()
-	self._phone = Metrics.isPhone(self._vp)
-	Metrics.configure(self._phone)
+	self._mode = Metrics.mode(self._vp)
+	self._phone = self._mode ~= "desktop"
+	Metrics.configure(self._mode)
 
 	self:_loadLayout()
 	self:_buildGui()
@@ -2513,7 +2606,6 @@ function Window:_buildSidebar()
 		Size = UDim2.new(0, Metrics.SIDEBAR, 0, self._dh - Metrics.HEADER - Metrics.STATUS),
 		ZIndex = 6,
 	}, self.win)
-
 	-- The avatar sits in the sidebar user card only. Fixed offsets, no scale
 	-- position, so it can never drift into the content area.
 	self.avatar = Util.new("ImageLabel", {
@@ -2558,7 +2650,7 @@ function Window:_buildSidebar()
 		ZIndex = 7,
 	})
 
-	Util.new("Frame", {
+	self.sidebarRule = Util.new("Frame", {
 		Name = "SidebarRule",
 		BackgroundColor3 = Theme.Line,
 		BackgroundTransparency = 0.94,
@@ -2869,10 +2961,12 @@ function Window:_applyLayout()
 	end
 	self._layingOut = true
 	local vp = Metrics.viewport()
-	local phone = Metrics.isPhone(vp)
-	self._phone = phone
-	Metrics.configure(phone)
-	local d = Metrics.dims(phone)
+	local mode = Metrics.mode(vp)
+	local previousMode = self._mode
+	self._mode = mode
+	self._phone = mode ~= "desktop"
+	Metrics.configure(mode)
+	local d = Metrics.dims(mode)
 	self._dims = d
 	local geom = Metrics.geometry(self._dw, self._dh, vp, self._scaleMul or 1)
 	self._dw, self._dh = geom.dw, geom.dh
@@ -2886,32 +2980,68 @@ function Window:_applyLayout()
 	local b = geom.blocks
 
 	self._scaleObj.Scale = viewScale
-	self.win.ClipsDescendants = not phone
+	self.win.ClipsDescendants = not self._phone
 	self.win.Size = UDim2.fromOffset(self._dw, self._minimized and d.HEADER or self._dh)
-	self.shadow.Visible = not phone
+	self.shadow.Visible = not self._phone
 	self.shadow.Size = UDim2.fromOffset(self._dw + 24, (self._minimized and d.HEADER or self._dh) + 24)
 	self.win.AnchorPoint = Vector2.new(0.5, 0.5)
 	self:_applyPosition()
 
 	self.header.Visible = true
-	self.header.Position = UDim2.fromOffset(0, d.TOP)
-	self.header.Size = UDim2.new(1, 0, 0, d.HEADER)
+	self.header.Position = UDim2.fromOffset(b.header.x, d.TOP)
+	self.header.Size = UDim2.fromOffset(b.header.w, d.HEADER)
 	self.status.Visible = not self._minimized
-	self.status.Position = UDim2.fromOffset(0, self._dh - d.BOTTOM - d.STATUS)
-	self.status.Size = UDim2.new(1, 0, 0, d.STATUS)
-	self.sidebar.Visible = (not phone) and (not self._minimized)
-	self.chipList.Visible = phone and (not self._minimized)
+	self.status.Position = UDim2.fromOffset(b.status.x, self._dh - d.BOTTOM - d.STATUS)
+	self.status.Size = UDim2.fromOffset(b.status.w, d.STATUS)
+	self.sidebar.Visible = (not self._minimized) and (mode ~= "portrait")
+	self.chipList.Visible = (mode == "portrait") and (not self._minimized)
 	self.console.Visible = self._consoleOpen and (not self._minimized)
-	self.resizeGrip.Visible = not phone
+	self.resizeGrip.Visible = not self._phone
 
-	if phone then
+	-- Sideways the sidebar runs the full height under the header. The profile
+	-- card steps aside so all 9 categories fit without clipping.
+	local profile = mode ~= "landscape"
+	if self.avatar then
+		self.avatar.Visible = profile
+	end
+	if self.playerLabel then
+		self.playerLabel.Visible = profile
+	end
+	if self.playerSub then
+		self.playerSub.Visible = profile
+	end
+	if self.sidebarRule then
+		self.sidebarRule.Visible = profile
+	end
+	if b.sidebar then
+		self.sidebar.Position = UDim2.fromOffset(b.sidebar.x, b.sidebar.y)
+		self.sidebar.Size = UDim2.fromOffset(b.sidebar.w, b.sidebar.h)
+	end
+	if self.categoryList then
+		if mode == "landscape" then
+			self.categoryList.Position = UDim2.fromOffset(0, 4)
+			self.categoryList.Size = UDim2.new(1, 0, 1, -8)
+		else
+			self.categoryList.Position = UDim2.fromOffset(0, 76)
+			self.categoryList.Size = UDim2.new(1, 0, 1, -84)
+		end
+	end
+	if mode == "portrait" then
 		self.chipList.Position = UDim2.fromOffset(0, d.TOP + d.HEADER)
 		self.chipList.Size = UDim2.new(1, 0, 0, d.CHIPS)
-	else
-		self.sidebar.Size = UDim2.new(0, Metrics.SIDEBAR, 0, b.sidebar.h)
 	end
 	self.content.Position = UDim2.fromOffset(b.content.x, b.content.y)
 	self.content.Size = UDim2.fromOffset(b.content.w, b.content.h)
+
+	-- A rotation changes the row height and the card columns, so restack now.
+	if previousMode and previousMode ~= mode then
+		for _, cat in ipairs(self._categories) do
+			for _, card in ipairs(cat._cards or {}) do
+				card:_relayout()
+			end
+		end
+	end
+	self:_layoutSidebar()
 
 	self:_layoutHeader()
 	self:_layoutStatus(vp)
@@ -3029,11 +3159,32 @@ end
 
 function Window:_layoutHeader()
 	local dw = self._dw
-	local d = Metrics.dims(self._phone)
+	local d = Metrics.dims(self._mode)
+	local side = (self._geom and self._geom.side) or 0
+	local landscape = self._mode == "landscape"
+	local logoSize = landscape and 22 or 28
 	if self.logo then
-		self.logo.Position = UDim2.fromOffset(14, d.TOP + (d.HEADER - 28) / 2)
+		self.logo.Size = UDim2.fromOffset(logoSize, logoSize)
+		self.logo.Position = UDim2.fromOffset(landscape and 10 or 14, d.TOP + (d.HEADER - logoSize) / 2)
 	end
-	if self._phone then
+	if landscape then
+		-- 32 px buttons, never under 30 px on screen, and clear of the edges.
+		local bw = Util.clamp(math.max(d.HDR_BTN, 30 / math.max(self._scale or 1, 0.01)), 30, d.HEADER - 4)
+		local by = d.TOP + (d.HEADER - bw) / 2
+		local closeX = -8 - bw
+		self.closeButton.Size = UDim2.fromOffset(bw, bw)
+		self.closeButton.Position = UDim2.new(1, closeX, 0, by)
+		self.minButton.Size = UDim2.fromOffset(bw, bw)
+		self.minButton.Position = UDim2.new(1, closeX - 6 - bw, 0, by)
+		centerButtonIcon(self.closeButton, bw, 13)
+		centerButtonIcon(self.minButton, bw, 13)
+		self.titleLabel.TextSize = 12
+		self.titleLabel.Size = UDim2.fromOffset(56, 16)
+		self.titleLabel.Position = UDim2.fromOffset(38, d.TOP + (d.HEADER - 16) / 2)
+		self.searchBox.Position = UDim2.fromOffset(100, d.TOP + (d.HEADER - 26) / 2)
+		self.searchBox.Size = UDim2.fromOffset(math.max(dw - side * 2 + closeX - 6 - bw - 8 - 100, 90), 26)
+		self.searchInput.PlaceholderText = "Search"
+	elseif self._phone then
 		-- 36 px buttons stay above 34 px on screen and clear of the notch.
 		local bw = math.min(math.max(d.HDR_BTN, 34 / math.max(self._scale or 1, 0.01)), d.HEADER - 4)
 		local by = d.TOP + (d.HEADER - bw) / 2
@@ -3067,9 +3218,10 @@ function Window:_layoutHeader()
 	self.versionLabel.Visible = not self._phone
 end
 
-function Window:_statusRectsFor(dw, phone)
-	local d = Metrics.dims(phone)
-	if phone then
+function Window:_statusRectsFor(dw, mode)
+	mode = Metrics.normalizeMode(mode)
+	local d = Metrics.dims(mode)
+	if mode == "portrait" or mode == "landscape" then
 		-- Right to left: console, players, ping, FPS. They fit a 24 px bar.
 		return {
 			Metrics.rect("StatusFPS", dw - 256, 0, 54, d.STATUS),
@@ -3089,7 +3241,7 @@ end
 
 function Window:_layoutStatus(vp)
 	local dw = self._dw
-	if self._phone then
+	if self._mode == "portrait" or self._mode == "landscape" then
 		self.fpsLabel.AnchorPoint = Vector2.new(1, 0.5)
 		self.pingLabel.AnchorPoint = Vector2.new(1, 0.5)
 		self.playersLabel.AnchorPoint = Vector2.new(1, 0.5)
@@ -3116,27 +3268,32 @@ function Window:_layoutStatus(vp)
 		self.consoleButton.Size = UDim2.fromOffset(74, 22)
 		self.consoleButton.Position = UDim2.new(1, -30, 0.5, -11)
 	end
-	self.executorLabel.Visible = not self._phone
-	self._statusRects = self:_statusRectsFor(dw, self._phone)
+	self.executorLabel.Visible = self._mode == "desktop"
+	local side = (self._geom and self._geom.side) or 0
+	self._statusRects = self:_statusRectsFor(dw - side * 2, self._mode)
 end
 
 function Window:_layoutConsole()
 	if not self.console then
 		return
 	end
-	local d = Metrics.dims(self._phone)
-	local w = self._dw - 20
-	local h = 164
+	local d = Metrics.dims(self._mode)
+	local side = (self._geom and self._geom.side) or 0
+	local w = math.max(self._dw - side * 2 - 20, 120)
+	-- Never taller than the room between the header and the status bar.
+	local room = self._dh - d.TOP - d.HEADER - d.BOTTOM - d.STATUS - 20
+	local h = math.min(164, math.max(room, 80))
 	self.console.Size = UDim2.fromOffset(w, h)
-	self.console.Position = UDim2.fromOffset(10, self._dh - d.BOTTOM - d.STATUS - h - 10)
+	self.console.Position = UDim2.fromOffset(10 + side, self._dh - d.BOTTOM - d.STATUS - h - 10)
 	self.console.Visible = self._consoleOpen and not self._minimized
 end
 
 function Window:_layoutChips()
-	if not self._phone then
+	-- The sidebar does the category job in landscape, so there is no chip row.
+	if self._mode ~= "portrait" then
 		return
 	end
-	local d = Metrics.dims(true)
+	local d = Metrics.dims("portrait")
 	local h = d.CHIP
 	local y = (d.CHIPS - h) / 2
 	local x = 10
@@ -3158,12 +3315,59 @@ function Window:_layoutChips()
 end
 
 function Window:_layoutSidebar()
+	local mode = self._mode or (self._phone and "portrait" or "desktop")
+	if mode == "landscape" then
+		-- 132 wide, an 18 px icon and one line of text. Rows are short enough
+		-- that all 9 categories fit without scrolling.
+		local d = Metrics.dims("landscape")
+		local icon = d.ICON or 18
+		local count = math.max(#self._categories, 1)
+		local sideH = (self._geom and self._geom.blocks and self._geom.blocks.sidebar and self._geom.blocks.sidebar.h) or 306
+		-- Shorten the rows when there are many categories, so the whole list
+		-- always fits under the header without clipping.
+		local room = math.max(sideH - 8, 40)
+		local stride = Util.clamp(math.floor(room / count), 22, d.SIDEBAR_STRIDE or 32)
+		local rowH = math.max(stride - 2, 20)
+		local y = 4
+		for _, cat in ipairs(self._categories) do
+			local btn = cat._button
+			if btn then
+				btn.Position = UDim2.fromOffset(6, y)
+				btn.Size = UDim2.fromOffset(d.SIDEBAR - 12, rowH)
+				if cat._icon then
+					cat._icon.Size = UDim2.fromOffset(icon, icon)
+					cat._icon.Position = UDim2.fromOffset(8, (rowH - icon) / 2)
+				end
+				if cat._label then
+					cat._label.Position = UDim2.fromOffset(34, 0)
+					cat._label.Size = UDim2.new(1, -38, 1, 0)
+				end
+				if cat._bar then
+					cat._bar.Position = UDim2.fromOffset(0, (rowH - 16) / 2)
+				end
+				y = y + stride
+			end
+		end
+		self.categoryList.CanvasSize = UDim2.fromOffset(0, y + 2)
+		return
+	end
 	local y = 0
 	for _, cat in ipairs(self._categories) do
 		local btn = cat._button
 		if btn then
 			btn.Position = UDim2.fromOffset(10, y)
 			btn.Size = UDim2.fromOffset(Metrics.SIDEBAR - 20, 28)
+			if cat._icon then
+				cat._icon.Size = UDim2.fromOffset(15, 15)
+				cat._icon.Position = UDim2.fromOffset(11, 6)
+			end
+			if cat._label then
+				cat._label.Position = UDim2.fromOffset(34, 0)
+				cat._label.Size = UDim2.new(1, -38, 1, 0)
+			end
+			if cat._bar then
+				cat._bar.Position = UDim2.fromOffset(0, 6)
+			end
 			y = y + 32
 		end
 	end
@@ -3345,9 +3549,11 @@ function Window:ToggleConsole(state)
 	end
 	if self._consoleOpen then
 		self.console.Visible = true
-		self.console.Position = UDim2.fromOffset(10, self._dh - Metrics.STATUS)
 		self:_layoutConsole()
-		Util.tween(self.console, { Position = UDim2.fromOffset(10, self._dh - Metrics.STATUS - 174) }, 0.2, Enum.EasingStyle.Quart)
+		local side = (self._geom and self._geom.side) or 0
+		local dims = Metrics.dims(self._mode)
+		local openY = self._dh - dims.BOTTOM - dims.STATUS - self.console.Size.Y.Offset - 10
+		Util.tween(self.console, { Position = UDim2.fromOffset(10 + side, openY) }, 0.2, Enum.EasingStyle.Quart)
 		self:_scrollConsole()
 	else
 		Util.tween(self.console, { Position = UDim2.fromOffset(10, self._dh - Metrics.STATUS) }, 0.16)
@@ -3414,9 +3620,14 @@ function Window:_buildContent()
 	self:_makeResizable(self.resizeGrip)
 end
 
-function Metrics.columns(width, pad, gap)
+function Metrics.columns(width, pad, gap, twoColumnAtWidth)
 	local inner = math.max(width - pad * 2, 1)
-	if inner >= Metrics.MIN_CARD_W * 2 + gap then
+	local roomy = inner >= Metrics.MIN_CARD_W * 2 + gap
+	-- Landscape asks for one column until the whole content box is 620 wide.
+	if twoColumnAtWidth and width < twoColumnAtWidth then
+		roomy = false
+	end
+	if roomy then
 		return 2, (inner - gap) / 2
 	end
 	return 1, inner
@@ -3427,13 +3638,15 @@ function Window:_stackPage(category)
 		return 0
 	end
 	local page = category._page
-	local d = Metrics.dims(self._phone)
+	local d = Metrics.dims(self._mode)
 	local width = self._dw
 	if self._geom and self._geom.blocks and self._geom.blocks.content then
 		width = self._geom.blocks.content.w
 	end
 	local cols, colW = 1, math.max(width - d.PAD * 2, 1)
-	if self._phone then
+	if self._mode == "landscape" then
+		cols, colW = Metrics.columns(width, d.PAD, d.CARD_GAP, Metrics.LAND_CARD_COLS_AT)
+	elseif self._phone then
 		-- One column unless the content is wide enough for two cards.
 		cols, colW = Metrics.columns(width, d.PAD, d.CARD_GAP)
 	end
@@ -3579,7 +3792,9 @@ function Card:_relayout()
 	end
 	local touch = 0
 	if self._win._phone then
-		touch = 44 / math.max(self._win._scale or 1, 0.01)
+		-- Portrait rows stay 44 px on screen, landscape rows 34 px.
+		local basis = (self._win._mode == "landscape") and 34 or 44
+		touch = basis / math.max(self._win._scale or 1, 0.01)
 	end
 	for _, row in ipairs(self._rows) do
 		local h = math.max(row.h, touch)
@@ -6389,7 +6604,8 @@ function Window:CheckOverlaps(vp)
 		vp = Vector2.new(vp.X, vp.Y or 0)
 	end
 	local geom = Metrics.geometry(self._dw, self._dh, vp)
-	local d = Metrics.dims(self._phone)
+	local mode = geom.mode
+	local d = Metrics.dims(mode)
 	local b = geom.blocks
 	local rects = {}
 	local overlaps = {}
@@ -6436,7 +6652,9 @@ function Window:CheckOverlaps(vp)
 	if activeCat and activeCat._page then
 		local cards = activeCat._cards or {}
 		local cols, colW = 1, math.max(b.content.w - d.PAD * 2, 1)
-		if self._phone then
+		if mode == "landscape" then
+			cols, colW = Metrics.columns(b.content.w, d.PAD, d.CARD_GAP, Metrics.LAND_CARD_COLS_AT)
+		elseif mode ~= "desktop" then
 			cols, colW = Metrics.columns(b.content.w, d.PAD, d.CARD_GAP)
 		end
 		local y = d.PAD
@@ -6488,9 +6706,9 @@ function Window:CheckOverlaps(vp)
 	end
 
 	local statusPrevious = nil
-	for _, item in ipairs(self:_statusRectsFor(geom.dw, geom.phone)) do
-		local rect = add(Metrics.rect(item.name, item.x, b.status.y, item.w, b.status.h))
-		if rect.x < 0 or rect.x + rect.w > geom.dw then
+	for _, item in ipairs(self:_statusRectsFor(b.status.w, mode)) do
+		local rect = add(Metrics.rect(item.name, b.status.x + item.x, b.status.y, item.w, b.status.h))
+		if rect.x < b.status.x - 0.5 or rect.x + rect.w > b.status.x + b.status.w + 0.5 then
 			table.insert(overlaps, item.name .. " is outside StatusBar")
 		end
 		if statusPrevious then
@@ -6515,6 +6733,7 @@ function Window:CheckPhoneFit(vp)
 		vp = Metrics.viewport()
 	end
 	local problems = {}
+	local mode = Metrics.mode(vp)
 	local previous = Metrics._vpOverride
 	Metrics._vpOverride = vp
 	local ok, err = pcall(function()
@@ -6526,7 +6745,7 @@ function Window:CheckPhoneFit(vp)
 		return problems
 	end
 
-	local d = Metrics.dims(true)
+	local d = Metrics.dims(mode)
 	local scale = math.max(self._scale, 0.01)
 	local winH = (self._minimized and d.HEADER or self._dh) * scale
 	local winW = self._dw * scale
@@ -6538,10 +6757,20 @@ function Window:CheckPhoneFit(vp)
 	end
 
 	local b = self._geom.blocks
-	for _, block in ipairs({ b.header, b.chips, b.content, b.status }) do
+	local blocks = {}
+	for _, block in ipairs({ b.header, b.chips, b.sidebar, b.content, b.status }) do
 		if block then
+			table.insert(blocks, block)
 			if block.x < -0.5 or block.y < -0.5 or block.x + block.w > self._dw + 0.5 or block.y + block.h > self._dh + 0.5 then
 				table.insert(problems, string.format("%s (%d,%d %dx%d) is outside the window", block.name, block.x, block.y, block.w, block.h))
+			end
+		end
+	end
+	for i = 1, #blocks do
+		for j = i + 1, #blocks do
+			local hit = Metrics.intersect(blocks[i], blocks[j])
+			if hit then
+				table.insert(problems, blocks[i].name .. " overlaps " .. blocks[j].name)
 			end
 		end
 	end
@@ -6553,6 +6782,29 @@ function Window:CheckPhoneFit(vp)
 	end
 	if b.content.y + b.content.h > b.status.y + 0.5 then
 		table.insert(problems, "content runs into the status bar")
+	end
+	if mode == "landscape" then
+		-- The notch sits on a side edge. Keep it free inside the window, and
+		-- make sure the sidebar holds all 9 categories without clipping.
+		local side = self._geom.side or 0
+		if side > 0 then
+			if b.header.x < side - 0.5 or b.header.x + b.header.w > self._dw - side + 0.5 then
+				table.insert(problems, "header does not keep the side safe inset")
+			end
+			if b.status.x < side - 0.5 or b.status.x + b.status.w > self._dw - side + 0.5 then
+				table.insert(problems, "status bar does not keep the side safe inset")
+			end
+			if b.content.x < side - 0.5 or b.content.x + b.content.w > self._dw - side + 0.5 then
+				table.insert(problems, "content does not keep the side safe inset")
+			end
+		end
+		local canvas = self.categoryList and self.categoryList.CanvasSize.Y.Offset or 0
+		if b.sidebar and canvas > b.sidebar.h - 8 + 0.5 then
+			table.insert(problems, string.format("sidebar needs %d px for %d categories but has %.0f", canvas, #self._categories, b.sidebar.h - 8))
+		end
+		if b.sidebar and b.sidebar.w - 38 < 40 then
+			table.insert(problems, "sidebar labels are too narrow")
+		end
 	end
 
 	-- Text on screen must stay readable (11 px) and never oversized (15 px).
@@ -6594,7 +6846,7 @@ function Window:CheckPhoneFit(vp)
 		self:_applyLayout()
 	end)
 
-	print(string.format("[FightSchoolUI] Phone %dx%d: scale %.3f, window %.0fx%.0f, %d problems", Util.round(vp.X), Util.round(vp.Y), scale, winW, winH, #problems))
+	print(string.format("[FightSchoolUI] Phone %s %dx%d: scale %.3f, window %.0fx%.0f, %d problems", mode, Util.round(vp.X), Util.round(vp.Y), scale, winW, winH, #problems))
 	for _, message in ipairs(problems) do
 		print("  ! " .. message)
 	end
@@ -6603,11 +6855,15 @@ function Window:CheckPhoneFit(vp)
 end
 
 function Window:_selfCheck()
-	for _, size in ipairs({ { 1280, 591 }, { 1920, 1080 }, { 1024, 768 }, { 375, 667 } }) do
+	for _, size in ipairs({ { 1280, 591 }, { 1920, 1080 }, { 1024, 768 }, { 375, 667 }, { 844, 390 } }) do
 		self:CheckOverlaps(Vector2.new(size[1], size[2]))
 	end
-	if self._phone then
+	if self._mode == "portrait" then
 		for _, size in ipairs({ { 390, 844 }, { 393, 852 }, { 375, 667 } }) do
+			self:CheckPhoneFit(Vector2.new(size[1], size[2]))
+		end
+	elseif self._mode == "landscape" then
+		for _, size in ipairs({ { 844, 390 }, { 852, 393 }, { 667, 375 } }) do
 			self:CheckPhoneFit(Vector2.new(size[1], size[2]))
 		end
 	end

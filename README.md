@@ -52,16 +52,32 @@ Run the script a second time. The library removes the old window with the same
 
 ## Phone use
 
-- The library checks `UserInputService.TouchEnabled`.
-- The window is the screen minus a 6 px margin on each side. It is centred, so
-  it never starts under the notch or ends off the screen.
-- The phone layout is one column: a 46 px header, a 46 px category row that
-  scrolls left to right, one content column and a 24 px status bar.
-- Rows are 40 px high with 4 px gaps. The close button is at least 34 px.
-- Text stays between 11 and 15 px on screen, so it stays readable without
-  making the rows grow.
-- 8 px inside the top and 12 px inside the bottom keep buttons clear of the
+- The library checks `UserInputService.TouchEnabled` and the screen shape.
+  Portrait is a screen under 600 px wide. Landscape is a touch device held
+  sideways (under 520 px tall and wider than it is tall), or any window under
+  960 by 520.
+- The window is the screen minus a 6 px margin on every side, in both
+  orientations. It is centred, so it never starts under the notch or ends off
+  the screen. The scale may drop to 0.34 to fit, and the desktop minimum sizes
+  do not apply on a phone.
+- Portrait: a 46 px header, a 46 px category row that scrolls left to right,
+  one content column and a 24 px status bar. Rows are 40 px with 4 px gaps.
+- Landscape, such as 844 x 390 on an iPhone 14 held sideways: a 40 px header,
+  a 132 px sidebar full height under it, and the content beside the sidebar.
+  The category chip row is removed, because the sidebar does that job. Rows are
+  34 px with 4 px gaps. One card column until the content is 620 px wide, then
+  two. The status bar is 20 px.
+- Sideways the notch is on a side edge. The header, sidebar, content and status
+  bar stop 12 px short of the left and right inside the window. The top and the
+  bottom keep 6 px.
+- The landscape sidebar shows an 18 px icon and a one line label. The profile
+  card is hidden there, so all 9 categories fit under the header.
+- Close and minimise are 32 px, and never under 30 px on screen.
+- Text stays between 11 and 15 px on screen in both orientations, so it stays
+  readable without making the rows grow.
+- Portrait keeps 8 px inside the top and 12 px inside the bottom, to clear the
   notch and the home bar.
+- Turn the phone and the layout rebuilds itself for the new orientation.
 - Drag the window by its top bar. There is no resize grip on a phone.
 - Tap the round **Δ** button to show or hide the menu. It stays on screen when
   the menu is hidden. On a phone it sits at the bottom left, away from the
