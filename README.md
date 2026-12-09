@@ -64,7 +64,20 @@ Run the script a second time. The library removes the old window with the same
   values are `portrait`, `landscape` and `desktop`. A forced value wins over
   the shape check.
 - The hub console prints the chosen layout on start and on every rotation:
-  `UI mode: landscape  viewport: 2532x1170  scale: 1.00`.
+  `UI mode: landscape  gui: 1280x591  viewport: 2532x1170  scale: 0.63  fits: yes`.
+  The `gui` numbers are the measured `ScreenGui` size, the `viewport` numbers
+  are what the camera reports, and `fits` says if the window sits inside the
+  gui.
+- The layout is fitted by measurement. After every layout the window is
+  measured and compared with the `ScreenGui` size. If it is wider or taller
+  than the screen minus 8 px, the scale shrinks by the smaller ratio and the
+  layout runs again, up to three times. The window is then pushed inside the
+  screen, so at least 4 px stays free on every edge.
+- The **UI Scale** row in Settings sets the size from 60% to 100% with `-` and
+  `+`. It starts at 90% on a phone and 100% on a desktop, and the value is
+  saved in `getgenv().FIAS_UI_SCALE`.
+- In landscape the resize grip appears at the bottom right. Drag it to change
+  the UI Scale. Drag the header to move the window in every layout.
 - The window is the screen minus a 6 px margin on every side, in both
   orientations. It is centred, so it never starts under the notch or ends off
   the screen. The scale may drop to 0.34 to fit, and the desktop minimum sizes

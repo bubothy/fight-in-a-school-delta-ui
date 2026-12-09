@@ -22,8 +22,8 @@
 ]]
 
 local GAME_ID = 17698425045
-local SCRIPT_VERSION = "1.1.5"
-local CACHE_VERSION = "1.7"
+local SCRIPT_VERSION = "1.1.6"
+local CACHE_VERSION = "1.8"
 local LIBRARY_URL = "https://raw.githubusercontent.com/bubothy/fight-in-a-school-delta-ui/main/FightSchoolUI.lua"
 local ENV = (getgenv and getgenv()) or _G
 
@@ -3183,8 +3183,8 @@ define("Utility", "Unload", {
 -- Settings
 -- ==========================================================================
 
-define("Settings", "UI Scale", {
-	Desc = "Scale the whole window.",
+define("Settings", "Window Scale", {
+	Desc = "Scale the window on top of the UI Scale row.",
 	NoToggle = true,
 	Options = {
 		{
@@ -3477,7 +3477,7 @@ if settings then
 		Text = "FIAS HUB " .. SCRIPT_VERSION
 			.. "\nTargets game build 17698425045 (Fight In A School)."
 			.. "\nSome features fall back as unavailable when this build lacks the remote or value."
-			.. "\nInterface: FightSchoolUI v1.7. Credit: bubothy",
+			.. "\nInterface: FightSchoolUI v1.8. Credit: bubothy",
 		Height = 86,
 	})
 end

@@ -67,7 +67,7 @@
 ]]
 
 local ENV = (getgenv and getgenv()) or _G
-local VERSION = "1.7"
+local VERSION = "1.8"
 
 do -- Remove the previous run before it can fight with the new one.
 	local ok, old = pcall(function()
@@ -2070,6 +2070,10 @@ local Metrics = {
 	LAND_CARD_COLS_AT = 620,
 	LAND_SIDE = 12,
 	LAND_SIDE_MAX = 60,
+	SIZE_MIN = 0.6,
+	SIZE_MAX = 1.0,
+	SIZE_STEP = 0.1,
+	SIZE_FIT_MARGIN = 8,
 }
 
 function Metrics.normalizeMode(value)
@@ -2361,19 +2365,26 @@ function Window:_init(opts)
 	self._phone = false
 	self._scaleMul = 1
 	self._blurEnabled = true
+	self._fitFactor = 1
+	self._shiftX = 0
+	self._shiftY = 0
+	self._fitOK = true
+	self._needsModeLog = true
 
 	-- Phone parts must be known before the cards and rows are built.
 	self._vp = Metrics.viewport()
 	self._mode = Metrics.mode(self._vp)
 	self._phone = self._mode ~= "desktop"
 	Metrics.configure(self._mode)
+	-- 90% on a phone, 100% on a desktop, unless a size was set before.
+	self._sizeMul = Util.clamp(tonumber(ENV.FIAS_UI_SCALE) or (self._phone and 0.9 or 1), Metrics.SIZE_MIN, Metrics.SIZE_MAX)
 
 	self:_loadLayout()
 	self:_buildGui()
 	self:_createDefaultCategories()
 	self:_selectCategory("Combat", true)
+	self._needsModeLog = true
 	self:_applyLayout()
-	self:_logMode()
 	self:_bindLayoutSignals()
 	self:_startLoops()
 	self:_bindGlobalKeys()
@@ -3011,14 +3022,23 @@ function Window:_applyLayout()
 	self._mode = mode
 	self._phone = mode ~= "desktop"
 	Metrics.configure(mode)
+	if previousMode and previousMode ~= mode then
+		-- A new orientation starts from the screen size again.
+		self._fitFactor = 1
+		self._shiftX = 0
+		self._shiftY = 0
+	end
 	local d = Metrics.dims(mode)
 	self._dims = d
-	local geom = Metrics.geometry(self._dw, self._dh, vp, self._scaleMul or 1)
+	local sizeMul = (self._scaleMul or 1) * (self._sizeMul or 1)
+	local geom = Metrics.geometry(self._dw, self._dh, vp, sizeMul)
 	self._dw, self._dh = geom.dw, geom.dh
 	local viewScale = geom.scale
 	local fitX = (vp.X - d.MARGIN * 2) / math.max(self._dw, 1)
 	local fitY = (vp.Y - d.MARGIN * 2) / math.max(self._dh, 1)
 	viewScale = math.min(viewScale, fitX, fitY)
+	-- The measured fit pass can shrink the drawn size below the fit size.
+	viewScale = viewScale * (self._fitFactor or 1)
 	self._scale = viewScale
 	self._vp = vp
 	self._geom = geom
@@ -3041,7 +3061,14 @@ function Window:_applyLayout()
 	self.sidebar.Visible = (not self._minimized) and (mode ~= "portrait")
 	self.chipList.Visible = (mode == "portrait") and (not self._minimized)
 	self.console.Visible = self._consoleOpen and (not self._minimized)
-	self.resizeGrip.Visible = not self._phone
+	self.resizeGrip.Visible = (self._mode == "landscape") or (not self._phone)
+	if self._mode == "landscape" then
+		self.resizeGrip.Size = UDim2.fromOffset(34, 34)
+		self.resizeGrip.Position = UDim2.new(1, -38, 1, -38)
+	else
+		self.resizeGrip.Size = UDim2.fromOffset(22, 22)
+		self.resizeGrip.Position = UDim2.new(1, -4, 1, -4)
+	end
 
 	-- Sideways the sidebar runs the full height under the header. The profile
 	-- card steps aside so all 9 categories fit without clipping.
@@ -3085,9 +3112,7 @@ function Window:_applyLayout()
 				card:_relayout()
 			end
 		end
-		if not Metrics._vpOverride then
-			self:_logMode()
-		end
+		self._needsModeLog = true
 	end
 	self:_layoutSidebar()
 
@@ -3103,14 +3128,192 @@ function Window:_applyLayout()
 		self:_applySearch()
 	end
 	self._layingOut = false
+	-- Fit by measurement, so a wrong viewport report cannot leave the window
+	-- bigger than the real screen.
+	self:_fitMeasured()
+end
+
+-- ==========================================================================
+-- Measured fit: the ScreenGui is the space the window is drawn in, so it is
+-- the screen. The camera report is only a hint.
+-- ==========================================================================
+
+function Window:_screenSize()
+	if Metrics._screenOverride then
+		return Vector2.new(Metrics._screenOverride.X, Metrics._screenOverride.Y)
+	end
+	local size = nil
+	pcall(function()
+		size = self.gui and self.gui.AbsoluteSize
+	end)
+	if size and tonumber(size.X) and tonumber(size.Y) and size.X > 0 and size.Y > 0 then
+		return Vector2.new(size.X, size.Y)
+	end
+	if LP then
+		pcall(function()
+			local pg = LP:FindFirstChildOfClass("PlayerGui")
+			size = pg and pg.AbsoluteSize
+		end)
+		if size and tonumber(size.X) and tonumber(size.Y) and size.X > 0 and size.Y > 0 then
+			return Vector2.new(size.X, size.Y)
+		end
+	end
+	if Metrics._vpOverride then
+		return Vector2.new(Metrics._vpOverride.X, Metrics._vpOverride.Y)
+	end
+	return Metrics.viewport()
+end
+
+function Window:_windowOnScreen()
+	local scale = math.max(self._scale or 1, 0.01)
+	local d = Metrics.dims(self._mode)
+	local w = self._dw * scale
+	local h = (self._minimized and d.HEADER or self._dh) * scale
+	local ok, abs = pcall(function()
+		return self.win and self.win.AbsoluteSize
+	end)
+	if ok and abs and tonumber(abs.X) and tonumber(abs.Y) and abs.X > 0 and abs.Y > 0 then
+		-- A frame cannot be bigger than its size times the scale. Take the
+		-- smaller number when a stub or an executor reports a larger one.
+		w = math.min(abs.X, w)
+		h = math.min(abs.Y, h)
+	end
+	return w, h
+end
+
+function Window:_fitMeasured()
+	if self._dead or not self.win or self._fitting then
+		return
+	end
+	self._fitting = true
+	local screen = self:_screenSize()
+	local margin = Metrics.SIZE_FIT_MARGIN
+	for _ = 1, 3 do
+		local w, h = self:_windowOnScreen()
+		if w <= screen.X - margin and h <= screen.Y - margin then
+			break
+		end
+		local rx = (screen.X - margin) / math.max(w, 1)
+		local ry = (screen.Y - margin) / math.max(h, 1)
+		local factor = math.min(rx, ry) * 0.995
+		if factor >= 0.999 or factor <= 0 then
+			break
+		end
+		self._fitFactor = math.max((self._fitFactor or 1) * factor, 0.05)
+		self:_applyLayout()
+	end
+	self:_clampWindow()
+	local w, h = self:_windowOnScreen()
+	self._fitOK = (w <= screen.X - margin + 0.5 and h <= screen.Y - margin + 0.5)
+	self._fitting = false
+	if self._needsModeLog and not Metrics._vpOverride then
+		self._needsModeLog = false
+		self:_logMode()
+	end
+end
+
+function Window:_clampWindow()
+	if not self.win then
+		return
+	end
+	local screen = self:_screenSize()
+	local w, h = self:_windowOnScreen()
+	local x, y = 0, 0
+	if self._phone then
+		x = (screen.X - w) / 2 + (self._shiftX or 0)
+		y = (screen.Y - h) / 2 + (self._shiftY or 0)
+	else
+		local ok, pos = pcall(function()
+			return self.win.AbsolutePosition
+		end)
+		if not ok or not pos or not tonumber(pos.X) then
+			return
+		end
+		x, y = pos.X, pos.Y
+	end
+	local dx, dy = 0, 0
+	if x < 4 then
+		dx = 4 - x
+	elseif x + w > screen.X - 4 then
+		dx = (screen.X - 4) - (x + w)
+	end
+	if y < 4 then
+		dy = 4 - y
+	elseif y + h > screen.Y - 4 then
+		dy = (screen.Y - 4) - (y + h)
+	end
+	if dx ~= 0 or dy ~= 0 then
+		self._shiftX = (self._shiftX or 0) + dx
+		self._shiftY = (self._shiftY or 0) + dy
+		if self._phone then
+			self.win.Position = UDim2.new(0.5, self._shiftX, 0.5, self._shiftY)
+		else
+			self.win.Position = UDim2.new(0.5, dx, 0.5, dy)
+		end
+	end
+end
+
+-- Where the window really is on screen, measured. Used by the fit pass and
+-- by the fit test.
+function Window:Measure()
+	local screen = self:_screenSize()
+	local w, h = self:_windowOnScreen()
+	local x = (screen.X - w) / 2 + (self._shiftX or 0)
+	local y = (screen.Y - h) / 2 + (self._shiftY or 0)
+	if not self._phone then
+		local ok, pos = pcall(function()
+			return self.win and self.win.AbsolutePosition
+		end)
+		if ok and pos and tonumber(pos.X) then
+			x, y = pos.X, pos.Y
+		end
+	end
+	return {
+		x = x,
+		y = y,
+		w = w,
+		h = h,
+		screenX = screen.X,
+		screenY = screen.Y,
+		fits = (x >= 4 - 0.5 and y >= 4 - 0.5 and x + w <= screen.X - 4 + 0.5 and y + h <= screen.Y - 4 + 0.5),
+	}
+end
+
+-- Force a screen size, apply the layout and measure it. For tests and for
+-- checking a phone that reports a wrong viewport.
+function Window:CheckFit(screen)
+	if type(screen) == "table" and screen.X then
+		screen = Vector2.new(screen.X, screen.Y or 0)
+	end
+	local previous = Metrics._screenOverride
+	Metrics._screenOverride = screen
+	local ok, err = pcall(function()
+		self:_applyLayout()
+	end)
+	local measured = self:Measure()
+	Metrics._screenOverride = previous
+	pcall(function()
+		self:_applyLayout()
+	end)
+	if not ok then
+		measured.fits = false
+		measured.error = tostring(err)
+	end
+	return measured
 end
 
 function Window:_logMode()
 	if self._dead then
 		return
 	end
-	local vp = self._vp or Metrics.viewport()
-	self:Log(string.format("UI mode: %s  viewport: %dx%d  scale: %.2f", tostring(self._mode), Util.round(vp.X), Util.round(vp.Y), self._scale or 1), "info")
+	local screen = self:_screenSize()
+	local reported = Metrics.viewport()
+	local w, h = self:_windowOnScreen()
+	local fits = (w <= screen.X - Metrics.SIZE_FIT_MARGIN + 0.5 and h <= screen.Y - Metrics.SIZE_FIT_MARGIN + 0.5)
+	self:Log(string.format("UI mode: %s  gui: %dx%d  viewport: %dx%d  scale: %.2f  fits: %s",
+		tostring(self._mode), Util.round(screen.X), Util.round(screen.Y),
+		Util.round(reported.X), Util.round(reported.Y), self._scale or 1,
+		fits and "yes" or "no"), "info")
 end
 
 function Window:_styleText()
@@ -3436,7 +3639,7 @@ function Window:_applyPosition(animate)
 	end
 	if self._phone then
 		-- Centred, so the window is never under the notch or off the bottom.
-		self.win.Position = UDim2.fromScale(0.5, 0.5)
+		self.win.Position = UDim2.new(0.5, self._shiftX or 0, 0.5, self._shiftY or 0)
 		self.shadow.Position = self.win.Position
 		return
 	end
@@ -3529,6 +3732,7 @@ function Window:_makeResizable(grip)
 	local resizing = false
 	local startMouse = nil
 	local startW, startH = 0, 0
+	local startSize = 1
 
 	grip.InputBegan:Connect(function(input)
 		if self._dead or self._minimized then
@@ -3539,6 +3743,7 @@ function Window:_makeResizable(grip)
 			resizing = true
 			startMouse = Util.mousePosition(input)
 			startW, startH = self._dw, self._dh
+			startSize = self._sizeMul or 1
 		end
 	end)
 
@@ -3547,13 +3752,20 @@ function Window:_makeResizable(grip)
 			return
 		end
 		local kind = input.UserInputType
-		if kind == Enum.UserInputType.MouseMovement or kind == Enum.UserInputType.Touch then
-			local now = Util.mousePosition(input)
-			self._dw = startW + (now.X - startMouse.X) / self._scale
-			self._dh = startH + (now.Y - startMouse.Y) / self._scale
-			self:_applyLayout()
-			self:_applyPosition()
+		if kind ~= Enum.UserInputType.MouseMovement and kind ~= Enum.UserInputType.Touch then
+			return
 		end
+		local now = Util.mousePosition(input)
+		if self._phone then
+			-- Landscape: the grip changes the UI scale, so the window still fits.
+			local delta = ((now.X - startMouse.X) + (now.Y - startMouse.Y)) / 400
+			self:SetSizeScale(startSize * (1 + delta))
+			return
+		end
+		self._dw = startW + (now.X - startMouse.X) / self._scale
+		self._dh = startH + (now.Y - startMouse.Y) / self._scale
+		self:_applyLayout()
+		self:_applyPosition()
 	end)
 
 	UIS.InputEnded:Connect(function(input)
@@ -6003,6 +6215,9 @@ function Window:_createCategory(name, icon)
 
 	table.insert(self._categories, cat)
 	self._categoryByName[name] = cat
+	if string.lower(name) == "settings" then
+		self:_buildSizeCard(cat)
+	end
 	self:_layoutSidebar()
 	self:_layoutChips()
 	return cat
@@ -6625,6 +6840,102 @@ function Window:GetScale()
 	return self._scaleMul or 1
 end
 
+-- The UI Scale row: a 60% to 100% size control on top of the window scale.
+function Window:SetSizeScale(value)
+	value = Util.clamp(tonumber(value) or 1, Metrics.SIZE_MIN, Metrics.SIZE_MAX)
+	self._sizeMul = value
+	ENV.FIAS_UI_SCALE = value
+	self._fitFactor = 1
+	self._shiftX = 0
+	self._shiftY = 0
+	self:_refreshSizeRow()
+	self:_applyLayout()
+	return value
+end
+
+function Window:GetSizeScale()
+	return self._sizeMul or 1
+end
+
+function Window:_refreshSizeRow()
+	local row = self._sizeRow
+	if not row or not row.readout then
+		return
+	end
+	pcall(function()
+		row.readout.Text = tostring(math.floor((self._sizeMul or 1) * 100 + 0.5)) .. "%"
+	end)
+end
+
+function Window:_buildSizeCard(category)
+	if self._sizeRow or not category then
+		return
+	end
+	local card = category:CreateCard({ Title = "UI Scale", Desc = "Size of the hub on this screen. 60% to 100%." })
+	local height = Metrics.BUTTON
+	local row = card:_row(height)
+	row.BackgroundColor3 = Theme.Raised
+	row.BackgroundTransparency = 0.55
+	Util.corner(row, 8)
+	Util.titleLabel(row, {
+		Name = "SizeName",
+		Text = "UI Scale",
+		Font = Theme.FontMed,
+		TextSize = 11,
+		TextColor3 = Theme.Text,
+		Position = UDim2.fromOffset(10, 0),
+		Size = UDim2.new(1, -140, 1, 0),
+		TextYAlignment = Enum.TextYAlignment.Center,
+		ZIndex = 7,
+	})
+	local function stepButton(text, name, x)
+		local button = Util.new("TextButton", {
+			Name = name,
+			BackgroundColor3 = Theme.Raised,
+			BackgroundTransparency = 0.25,
+			BorderSizePixel = 0,
+			AnchorPoint = Vector2.new(1, 0.5),
+			Position = UDim2.new(1, x, 0.5, 0),
+			Size = UDim2.fromOffset(30, 28),
+			Text = text,
+			TextColor3 = Theme.Text,
+			TextSize = 14,
+			Font = Theme.FontBold,
+			AutoButtonColor = false,
+			ZIndex = 8,
+		}, row)
+		Util.corner(button, 6)
+		return button
+	end
+	local plus = stepButton("+", "SizePlus", -10)
+	local minus = stepButton("-", "SizeMinus", -80)
+	local readout = Util.titleLabel(row, {
+		Name = "SizeReadout",
+		Text = "90%",
+		Font = Theme.FontBold,
+		TextSize = 11,
+		TextColor3 = Theme.Sub,
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -44, 0.5, 0),
+		Size = UDim2.fromOffset(38, 16),
+		TextXAlignment = Enum.TextXAlignment.Center,
+		ZIndex = 8,
+	})
+	card:_addRow(row, height)
+	minus.MouseButton1Click:Connect(function()
+		if not self._dead then
+			self:SetSizeScale((self._sizeMul or 1) - Metrics.SIZE_STEP)
+		end
+	end)
+	plus.MouseButton1Click:Connect(function()
+		if not self._dead then
+			self:SetSizeScale((self._sizeMul or 1) + Metrics.SIZE_STEP)
+		end
+	end)
+	self._sizeRow = { card = card, frame = row, minus = minus, plus = plus, readout = readout }
+	self:_refreshSizeRow()
+end
+
 function Window:SetBlur(state)
 	self._blurEnabled = state ~= false
 	if self.blur then
@@ -6791,6 +7102,8 @@ function Window:CheckPhoneFit(vp)
 	local problems = {}
 	local mode = Metrics.mode(vp)
 	local previous = Metrics._vpOverride
+	local previousFit = self._fitFactor
+	self._fitFactor = 1
 	Metrics._vpOverride = vp
 	local ok, err = pcall(function()
 		self:_applyLayout()
@@ -6897,6 +7210,7 @@ function Window:CheckPhoneFit(vp)
 		end
 	end
 
+	self._fitFactor = previousFit
 	Metrics._vpOverride = previous
 	pcall(function()
 		self:_applyLayout()
