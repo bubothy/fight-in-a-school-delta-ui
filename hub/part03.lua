@@ -1,3 +1,60 @@
+			end
+		end
+	end
+	return nil
+end
+
+-- Combat
+local auraConnection, auraRange = nil, 18
+local function setKillAura(on)
+	if on then
+		local remote = attackRemote()
+		if not remote then return false, "no attack remote" end
+		if auraConnection then auraConnection:Disconnect() end
+		local clock = 0
+		auraConnection = RunService.Heartbeat:Connect(function(dt)
+			clock = clock + dt
+			if clock < 0.15 then return end
+			clock = 0
+			local mine = rootPart()
+			if not mine then return end
+			for _, target in ipairs(targets(auraRange)) do
+				pcall(function()
+					mine.CFrame = CFrame.lookAt(mine.Position, target.root.Position)
+					callRemote(remote, target.character)
+				end)
+			end
+		end)
+		return true
+	end
+	if auraConnection then
+		auraConnection:Disconnect()
+		auraConnection = nil
+	end
+	return true
+end
+
+local weaveConnection = nil
+local function setAutoWeave(on)
+	if on then
+		if not resolveCommunicate() then return false, "no Communicate remote" end
+		if weaveConnection then weaveConnection:Disconnect() end
+		local clock = 0.5
+		weaveConnection = RunService.Heartbeat:Connect(function(dt)
+			clock = clock + dt
+			if clock < 0.5 then return end
+			clock = 0
+			sendCommand("Weave")
+		end)
+		return true
+	end
+	if weaveConnection then
+		weaveConnection:Disconnect()
+		weaveConnection = nil
+	end
+	return true
+end
+
 local hitboxConnection, hitboxParts = nil, {}
 local function clearHitboxes()
 	for _, part in ipairs(hitboxParts) do pcall(function() part:Destroy() end) end
@@ -213,44 +270,3 @@ local espConnection, espGuis = nil, {}
 local function clearEsp()
 	for char, entry in pairs(espGuis) do
 		pcall(function() entry.gui:Destroy() end)
-		espGuis[char] = nil
-	end
-end
-local function setEsp(on)
-	if on then
-		if espConnection then espConnection:Disconnect() end
-		local function update()
-			for _, target in ipairs(targets(500)) do
-				if not espGuis[target.character] then
-					local billboard = Instance.new("BillboardGui")
-					billboard.Name = "MobileESP"
-					billboard.Size = UDim2.new(0, 160, 0, 34)
-					billboard.StudsOffset = Vector3.new(0, 2.4, 0)
-					billboard.AlwaysOnTop = true
-					local text = Instance.new("TextLabel")
-					text.Name = "Tag"
-					text.BackgroundTransparency = 1
-					text.BorderSizePixel = 0
-					text.Size = UDim2.new(1, 0, 1, 0)
-					text.Font = Enum.Font.GothamBold
-					text.TextSize = 12
-					text.TextColor3 = C.text
-					text.TextStrokeTransparency = 0.4
-					text.Text = target.character.Name
-					text.Parent = billboard
-					billboard.Parent = target.root
-					espGuis[target.character] = { gui = billboard, text = text }
-				end
-			end
-			for char, entry in pairs(espGuis) do
-				if not char.Parent then
-					pcall(function() entry.gui:Destroy() end)
-					espGuis[char] = nil
-				else
-					local root = char:FindFirstChild("HumanoidRootPart")
-					local distance = 0
-					if root then distance = math.floor(distanceTo(root.Position)) end
-					entry.text.Text = char.Name .. "  " .. tostring(distance) .. "m"
-				end
-			end
-		end
