@@ -1,0 +1,29 @@
+name: Import hub files
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Fetch files from the temporary host
+        run: |
+          curl -fsSL "https://filebin.net/fias-hub-import-9dec2026/FightSchoolUI.lua" -o FightSchoolUI.lua
+          curl -fsSL "https://filebin.net/fias-hub-import-9dec2026/FightInASchool.lua" -o FightInASchool.lua
+          echo "12c9d94378fbafc5b54158568884b7ce6c4eb423dc684c27c7652bed04f80ec8  FightSchoolUI.lua" | sha256sum -c -
+          echo "f57e7319d3f97caad2bffda39ad7ad347868e01fd0eab8d1dff60b5946af0075  FightInASchool.lua" | sha256sum -c -
+          wc -c FightSchoolUI.lua FightInASchool.lua
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add FightSchoolUI.lua FightInASchool.lua
+          git commit -m "Add the FIAS hub library and cheat script" || true
+          git push
