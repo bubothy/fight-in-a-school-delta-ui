@@ -4,7 +4,7 @@
 	load.lua downloads this file and calls MobileHub.Run().
 	MobileHub.Build(width) is the same build with a forced root width (tests). ]]
 
-local VERSION = "1.0.0"
+local VERSION = "1.1.0"
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -20,24 +20,49 @@ pcall(function() Stats = game:GetService("Stats") end)
 pcall(function() LogService = game:GetService("LogService") end)
 pcall(function() CoreGuiService = game:GetService("CoreGui") end)
 
-local HEADER_H, TABBAR_H, TAB_H = 46, 64, 64
+local LUCIDE_URL = "https://raw.githubusercontent.com/bubothy/fight-in-a-school-delta-ui/main/lucide.lua"
+local ICONS = {}
+local function loadIcons()
+	local ok, source = pcall(function()
+		return game:HttpGet(LUCIDE_URL .. "?t=" .. tostring(os.time()))
+	end)
+	if not ok or type(source) ~= "string" then return end
+	local chunk = loadstring or load
+	local built, icons = pcall(chunk, source)
+	if built and type(icons) == "table" then ICONS = icons end
+end
+
+local HEADER_H, SEARCH_H = 56, 42
+local TABBAR_H, TAB_H = 62, 62
 local CARD_TOP, CARD_PAD, ROW_H = 40, 12, 56
 local GAP, PAD, TOAST_H = 8, 8, 34
-local TWO_COLUMN_MIN = 700
+local COLUMN_GAP = 10
+local TWO_COLUMN_MIN = 860
+local BOTTOM_PAD = 12
 local C = {
 	root = Color3.fromRGB(14, 17, 22),
-	card = Color3.fromRGB(21, 26, 34),
-	hover = Color3.fromRGB(28, 34, 44),
+	body = Color3.fromRGB(16, 19, 25),
+	card = Color3.fromRGB(23, 27, 34),
+	cardHead = Color3.fromRGB(27, 31, 38),
+	hover = Color3.fromRGB(30, 36, 46),
 	text = Color3.fromRGB(236, 239, 243),
-	sub = Color3.fromRGB(150, 160, 172),
-	accent = Color3.fromRGB(0, 113, 244),
+	sub = Color3.fromRGB(138, 148, 163),
 	white = Color3.fromRGB(255, 255, 255),
 	red = Color3.fromRGB(255, 92, 92),
+	trackOff = Color3.fromRGB(42, 47, 56),
+}
+local ACCENTS = {
+	Combat = Color3.fromRGB(59, 130, 246),
+	Player = Color3.fromRGB(34, 197, 94),
+	Visuals = Color3.fromRGB(168, 85, 247),
+	Utility = Color3.fromRGB(245, 158, 11),
+	Settings = Color3.fromRGB(100, 116, 139),
 }
 local H = {
 	version = VERSION, errors = {}, logs = {}, tabs = {}, rows = {},
-	connections = {}, flags = {}, active = 1, canvas = 0,
-	rootWidth = 0, twoColumns = false,
+	connections = {}, flags = {}, tints = {}, search = "",
+	active = 1, canvas = 0, rootWidth = 0, twoColumns = false,
+	accent = ACCENTS.Combat,
 }
 
 local function clamp(value, low, high)
@@ -61,12 +86,13 @@ local function corner(inst, radius)
 	c.Parent = inst
 end
 
-local function outline(inst)
+local function outline(inst, transparency, thickness, color)
 	local s = Instance.new("UIStroke")
-	s.Color = C.white
-	s.Thickness = 1
-	s.Transparency = 0.92
+	s.Color = color or C.white
+	s.Thickness = thickness or 1
+	s.Transparency = transparency or 0.92
 	s.Parent = inst
+	return s
 end
 
 local function label(parent, text, size, position, color, textSize)
@@ -79,11 +105,23 @@ local function label(parent, text, size, position, color, textSize)
 	}, parent)
 end
 
+local function iconImage(parent, name, size, position, color)
+	return new("ImageLabel", {
+		BackgroundTransparency = 1, BorderSizePixel = 0,
+		Image = ICONS[name] or "", ImageColor3 = color or C.sub,
+		ScaleType = Enum.ScaleType.Fit, Size = size, Position = position,
+	}, parent)
+end
+
 local function tween(inst, time, props)
 	local ok, t = pcall(function()
 		return TweenService:Create(inst, TweenInfo.new(time, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), props)
 	end)
 	if ok and t then t:Play() end
+end
+
+local function addTint(fn)
+	H.tints[#H.tints + 1] = fn
 end
 
 local base = setmetatable({}, { __mode = "k" })
@@ -92,7 +130,7 @@ local function flash(btn)
 	local from = base[btn]
 	if from == nil then from = 0 end
 	btn.BackgroundTransparency = clamp(from + 0.45, 0, 0.95)
-	tween(btn, 0.16, { BackgroundTransparency = from })
+	tween(btn, 0.15, { BackgroundTransparency = from })
 end
 
 local function button(parent, position, size, color, radius, transparency)
@@ -586,11 +624,13 @@ local function pingMs()
 	return 0
 end
 local function refreshStats()
-	if not H.headerStats then return end
+	if not H.fpsChip then return end
 	if H.flags.fps then
-		H.headerStats.Text = "FPS " .. tostring(H.fps or 0) .. "  PING " .. tostring(pingMs())
+		H.fpsChip.Text = string.format("FPS %02d", H.fps or 0)
+		H.pingChip.Text = string.format("PING %02d", pingMs())
 	else
-		H.headerStats.Text = ""
+		H.fpsChip.Text = ""
+		H.pingChip.Text = ""
 	end
 end
 local function setStats(on)
@@ -690,13 +730,13 @@ local function toast(text)
 	if not H.toastFrame then return end
 	toastToken = toastToken + 1
 	local token = toastToken
-	H.toastFrame.Text = tostring(text)
+	H.toastText.Text = tostring(text)
 	H.toastFrame.Visible = true
-	H.toastFrame.TextTransparency = 0.2
-	tween(H.toastFrame, 0.12, { TextTransparency = 0 })
+	H.toastText.TextTransparency = 0.2
+	tween(H.toastText, 0.15, { TextTransparency = 0 })
 	task.delay(2.5, function()
 		if token ~= toastToken or not H.toastFrame then return end
-		H.toastFrame.Text = ""
+		H.toastText.Text = ""
 		H.toastFrame.Visible = false
 	end)
 end
@@ -740,58 +780,81 @@ local TABS = {
 		{ name = "Unload", kind = "action", actionText = "Unload", action = function() return true, "Unloaded" end, unload = true },
 	} },
 }
-local CONTROL_WIDTH = { toggle = 52, slider = 150, stepper = 132, dropdown = 140, action = 88, chip = 88 }
+local CONTROL_WIDTH = { toggle = 46, slider = 150, stepper = 106, dropdown = 130, action = 88, chip = 88 }
 
 -- Controls
 local function toggleVisual(entry, holder)
-	local trackFrame = new("Frame", {
-		BackgroundColor3 = C.hover, BorderSizePixel = 0,
-		Position = udim(0, 8), Size = udim(52, 28),
+	local glow = new("Frame", {
+		BackgroundTransparency = 1, BorderSizePixel = 0,
+		Position = udim(-3, 6), Size = udim(52, 32), Visible = false,
 	}, holder)
-	corner(trackFrame, 14)
+	corner(glow, 16)
+	local glowStroke = Instance.new("UIStroke")
+	glowStroke.Thickness = 3
+	glowStroke.Color = H.accent
+	glowStroke.Transparency = 0.6
+	glowStroke.Parent = glow
+	local trackFrame = new("Frame", {
+		BackgroundColor3 = C.trackOff, BorderSizePixel = 0,
+		Position = udim(0, 9), Size = udim(46, 26),
+	}, holder)
+	corner(trackFrame, 13)
 	local knob = new("Frame", {
 		BackgroundColor3 = C.sub, BorderSizePixel = 0,
-		Position = udim(3, 3), Size = udim(22, 22),
+		Position = udim(4, 4), Size = udim(18, 18),
 	}, trackFrame)
-	corner(knob, 11)
+	corner(knob, 9)
 	entry.track = trackFrame
 	entry.set = function(on)
 		entry.on = on and true or false
-		tween(trackFrame, 0.14, { BackgroundColor3 = entry.on and C.accent or C.hover })
-		tween(knob, 0.14, {
-			Position = udim(entry.on and 27 or 3, 3),
-			BackgroundColor3 = entry.on and C.text or C.sub,
+		glow.Visible = entry.on
+		tween(trackFrame, 0.15, { BackgroundColor3 = entry.on and H.accent or C.trackOff })
+		tween(knob, 0.15, {
+			Position = udim(entry.on and 24 or 4, 4),
+			BackgroundColor3 = entry.on and C.white or C.sub,
 		})
 	end
+	addTint(function(color)
+		glowStroke.Color = color
+		if entry.on then trackFrame.BackgroundColor3 = color end
+	end)
 end
 
+local SLIDER_RAIL = 104
 local function sliderVisual(entry, holder, spec)
-	local valueLabel = label(holder, tostring(spec.default), udim(0, 4), udim(44, 44), C.text, 12)
+	local chip = new("Frame", { BackgroundColor3 = C.body, BorderSizePixel = 0, Position = udim(112, 12), Size = udim(38, 20) }, holder)
+	corner(chip, 6)
+	local valueLabel = label(chip, tostring(spec.default), UDim2.new(1, 0, 1, 0), udim(0, 0), C.text, 11)
+	valueLabel.Font = Enum.Font.Code
 	valueLabel.TextXAlignment = Enum.TextXAlignment.Center
 	local hit = new("TextButton", {
 		AutoButtonColor = false, Text = "", BackgroundTransparency = 1,
-		BorderSizePixel = 0, Position = udim(48, 0), Size = udim(100, 44),
+		BorderSizePixel = 0, Position = udim(0, 0), Size = udim(SLIDER_RAIL, 44),
 	}, holder)
 	local rail = new("Frame", {
-		BackgroundColor3 = C.root, BorderSizePixel = 0,
-		Position = udim(0, 17), Size = udim(100, 10),
+		BackgroundColor3 = C.trackOff, BorderSizePixel = 0,
+		Position = udim(0, 18), Size = udim(SLIDER_RAIL, 8),
 	}, hit)
-	corner(rail, 5)
-	local fill = new("Frame", { BackgroundColor3 = C.accent, BorderSizePixel = 0, Size = udim(0, 10) }, rail)
-	corner(fill, 5)
-	local knob = new("Frame", {
-		BackgroundColor3 = C.text, BorderSizePixel = 0,
-		Position = udim(0, -4), Size = udim(14, 18),
+	corner(rail, 4)
+	local fill = new("Frame", { BackgroundColor3 = H.accent, BorderSizePixel = 0, Size = udim(0, 8) }, rail)
+	corner(fill, 4)
+	local thumb = new("Frame", {
+		BackgroundColor3 = C.white, BorderSizePixel = 0,
+		Position = udim(0, -4), Size = udim(16, 16),
 	}, rail)
-	corner(knob, 7)
+	corner(thumb, 8)
+	local thumbStroke = Instance.new("UIStroke")
+	thumbStroke.Thickness = 2
+	thumbStroke.Color = H.accent
+	thumbStroke.Parent = thumb
 	local function paint(value)
 		local span = spec.max - spec.min
 		local ratio = 0
 		if span > 0 then ratio = clamp((value - spec.min) / span, 0, 1) end
-		local x = math.floor(ratio * 100 + 0.5)
+		local x = math.floor(ratio * SLIDER_RAIL + 0.5)
 		valueLabel.Text = tostring(math.floor(value + 0.5))
-		fill.Size = udim(x, 10)
-		knob.Position = udim(clamp(x - 7, -7, 93), -4)
+		fill.Size = udim(x, 8)
+		thumb.Position = udim(clamp(x - 8, 0, SLIDER_RAIL - 16), -4)
 	end
 	local function applyValue(value)
 		paint(value)
@@ -829,16 +892,20 @@ local function sliderVisual(entry, holder, spec)
 		end
 	end))
 	applyValue(spec.default)
+	addTint(function(color)
+		fill.BackgroundColor3 = color
+		thumbStroke.Color = color
+	end)
 end
 
 local function stepperVisual(entry, holder, spec)
-	local minus = button(holder, udim(0, 0), udim(40, 44), C.root, 8)
-	local minusText = label(minus, "-", UDim2.new(1, 0, 1, 0), udim(0, 0), C.text, 20)
+	local minus = button(holder, udim(0, 6), udim(32, 32), C.body, 8)
+	local minusText = label(minus, "-", UDim2.new(1, 0, 1, 0), udim(0, 0), C.text, 18)
 	minusText.TextXAlignment = Enum.TextXAlignment.Center
-	local valueLabel = label(holder, tostring(spec.default), udim(40, 0), udim(52, 44), C.text, 12)
+	local valueLabel = label(holder, tostring(spec.default), udim(34, 0), udim(36, 44), C.text, 13)
 	valueLabel.TextXAlignment = Enum.TextXAlignment.Center
-	local plus = button(holder, udim(92, 0), udim(40, 44), C.root, 8)
-	local plusText = label(plus, "+", UDim2.new(1, 0, 1, 0), udim(0, 0), C.text, 20)
+	local plus = button(holder, udim(74, 6), udim(32, 32), C.body, 8)
+	local plusText = label(plus, "+", UDim2.new(1, 0, 1, 0), udim(0, 0), C.text, 18)
 	plusText.TextXAlignment = Enum.TextXAlignment.Center
 	local value = spec.default
 	local function change(direction)
@@ -860,12 +927,13 @@ end
 local function dropdownVisual(entry, holder, spec)
 	local values = spec.values()
 	local index = 1
-	local pick = button(holder, udim(0, 0), udim(140, 44), C.root, 8)
-	local text = label(pick, "", udim(10, 0), UDim2.new(1, -20, 1, 0), C.text, 12)
+	local pick = button(holder, udim(0, 5), udim(130, 34), C.body, 10)
+	local text = label(pick, "", UDim2.new(1, -32, 1, 0), udim(10, 0), C.text, 12)
+	local chevron = iconImage(pick, "chevron", udim(14, 14), UDim2.new(1, -22, 0.5, -7), C.sub)
 	local function refresh()
 		values = spec.values()
 		index = clamp(index, 1, #values)
-		text.Text = "v " .. tostring(values[index])
+		text.Text = tostring(values[index])
 	end
 	pick.Activated:Connect(function()
 		index = index % #values + 1
@@ -875,14 +943,16 @@ local function dropdownVisual(entry, holder, spec)
 			if not ok then fail(spec.name, err) end
 		end
 	end)
+	chevron.Size = udim(14, 14)
 	refresh()
 	entry.set = function() refresh() end
 end
 
 local function actionVisual(entry, holder, spec)
-	local action = button(holder, udim(0, 0), udim(CONTROL_WIDTH.action, 44), C.accent, 8, 0.15)
-	local text = label(action, spec.actionText or "Go", UDim2.new(1, 0, 1, 0), udim(0, 0), C.text, 12)
+	local action = button(holder, udim(0, 5), udim(CONTROL_WIDTH.action, 34), H.accent, 10)
+	local text = label(action, spec.actionText or "Go", UDim2.new(1, 0, 1, 0), udim(0, 0), C.text, 14)
 	text.TextXAlignment = Enum.TextXAlignment.Center
+	text.Font = Enum.Font.GothamBold
 	action.Activated:Connect(function()
 		local ok, result, message = pcall(spec.action)
 		if not ok then
@@ -898,12 +968,13 @@ local function actionVisual(entry, holder, spec)
 		if spec.unload then H.destroy() end
 	end)
 	entry.set = function() end
+	addTint(function(color) action.BackgroundColor3 = color end)
 end
 
 local function chipVisual(entry, holder, spec)
-	local chip = new("Frame", { BackgroundColor3 = C.root, BorderSizePixel = 0, Size = udim(88, 44) }, holder)
+	local chip = new("Frame", { BackgroundColor3 = C.body, BorderSizePixel = 0, Position = udim(0, 7), Size = udim(88, 30) }, holder)
 	corner(chip, 8)
-	local text = label(chip, spec.value(), UDim2.new(1, 0, 1, 0), udim(0, 0), C.sub, 12)
+	local text = label(chip, spec.value(), UDim2.new(1, 0, 1, 0), udim(0, 0), C.text, 12)
 	text.TextXAlignment = Enum.TextXAlignment.Center
 	entry.set = function() text.Text = spec.value() end
 end
@@ -913,7 +984,7 @@ local CONTROL_BUILDERS = {
 	dropdown = dropdownVisual, action = actionVisual, chip = chipVisual,
 }
 
-local function addRow(card, y, spec, tabName)
+local function addRow(card, y, spec, tabName, last)
 	local kind = spec.kind
 	local width = CONTROL_WIDTH[kind] or 88
 	local row = new("TextButton", {
@@ -923,12 +994,32 @@ local function addRow(card, y, spec, tabName)
 	}, card)
 	corner(row, 8)
 	base[row] = 1
-	label(row, spec.name, UDim2.new(1, -(width + 32), 0, 44), udim(10, 6), C.text, 14)
+	local hasSub = kind == "slider"
+	local nameLabel = label(row, spec.name, UDim2.new(1, -(width + 44), 0, hasSub and 20 or ROW_H), udim(12, hasSub and 10 or 0), C.text, 14)
+	if hasSub then
+		label(row, "Range " .. tostring(spec.min) .. " to " .. tostring(spec.max), UDim2.new(1, -(width + 44), 0, 14), udim(12, 30), C.sub, 11)
+	end
 	local holder = new("Frame", {
 		BackgroundTransparency = 1, BorderSizePixel = 0,
-		Position = UDim2.new(1, -(width + 8), 0, 6), Size = udim(width, 44),
+		Position = UDim2.new(1, -(width + 12), 0, 6), Size = udim(width, 44),
 	}, row)
+	if not last then
+		new("Frame", {
+			BackgroundColor3 = C.white, BackgroundTransparency = 0.95, BorderSizePixel = 0,
+			Position = udim(12, ROW_H - 1), Size = UDim2.new(1, -24, 0, 1),
+		}, row)
+	end
 	local entry = { name = spec.name, tab = tabName, kind = kind, frame = row, on = false }
+	row.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+			row.BackgroundTransparency = 0
+		end
+	end)
+	row.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+			tween(row, 0.15, { BackgroundTransparency = 1 })
+		end
+	end)
 	if kind == "toggle" then
 		toggleVisual(entry, holder)
 		row.Activated:Connect(function()
@@ -964,63 +1055,58 @@ local function addRow(card, y, spec, tabName)
 		CONTROL_BUILDERS[kind](entry, holder, spec)
 	end
 	H.rows[#H.rows + 1] = entry
+	nameLabel.TextXAlignment = Enum.TextXAlignment.Left
 	return entry
 end
 
--- Icons: five shapes drawn from Frames
-local function icon(kind, holder, color)
-	local parts = {}
-	local function piece(x, y, w, h, radius, rotation, tone)
-		local frame = new("Frame", {
-			BackgroundColor3 = tone or color, BorderSizePixel = 0,
-			Position = udim(x, y), Size = udim(w, h),
-		}, holder)
-		if rotation then frame.Rotation = rotation end
-		if radius and radius > 0 then corner(frame, radius) end
-		parts[#parts + 1] = { frame = frame, fixed = tone ~= nil }
-	end
-	if kind == "combat" then
-		piece(9, 1, 3, 14, 1, 45)
-		piece(5, 11, 10, 2, 1, 45)
-	elseif kind == "player" then
-		piece(6, 2, 8, 8, 4)
-		piece(4, 12, 12, 6, 3)
-	elseif kind == "visuals" then
-		piece(3, 6, 14, 8, 4)
-		piece(8, 8, 4, 4, 2, nil, C.card)
-	elseif kind == "utility" then
-		piece(4, 7, 12, 9, 2)
-		piece(7, 4, 6, 3, 1)
-	else
-		piece(6, 6, 8, 8, 2)
-		piece(9, 1, 2, 4, 1)
-		piece(9, 15, 2, 4, 1)
-		piece(1, 9, 4, 2, 1)
-		piece(15, 9, 4, 2, 1)
-	end
-	return function(newColor)
-		for _, part in ipairs(parts) do
-			if not part.fixed then part.frame.BackgroundColor3 = newColor end
+-- Tabs
+local function applyFilter(text)
+	local query = string.lower(text or "")
+	H.search = query
+	for _, tab in ipairs(H.tabs) do
+		local matched = 0
+		for _, card in ipairs(tab.cards) do
+			local shown = 0
+			for _, entry in ipairs(card.rows) do
+				local match = query == "" or string.find(string.lower(entry.name), query, 1, true) ~= nil
+				entry.frame.Visible = match
+				if match then shown = shown + 1 end
+			end
+			card.shown = shown
+			matched = matched + shown
+		end
+		local active = tab.index == H.active
+		for cardIndex, card in ipairs(tab.cards) do
+			if query == "" then
+				card.frame.Visible = active
+			elseif matched == 0 then
+				card.frame.Visible = active and cardIndex == 1
+			else
+				card.frame.Visible = active and (card.shown or 0) > 0
+			end
+		end
+		if tab.empty then
+			tab.empty.Visible = query ~= "" and matched == 0 and active
 		end
 	end
 end
 
--- Tabs
 local function selectTab(index)
 	local tab = H.tabs[index]
 	if not tab then return end
 	H.active = index
+	H.accent = tab.accent or H.accent
 	for i, item in ipairs(H.tabs) do
 		local active = i == index
 		item.bar.Visible = active
-		base[item.button] = active and 0.86 or 0
-		tween(item.button, 0.12, {
-			BackgroundColor3 = active and C.accent or C.card,
-			BackgroundTransparency = active and 0.86 or 0,
-		})
-		item.paint(active and C.accent or C.sub)
-		item.text.TextColor3 = active and C.accent or C.sub
+		item.wash.Visible = active
+		item.icon.ImageColor3 = active and item.accent or C.sub
+		item.text.TextColor3 = active and item.accent or C.sub
 		for _, card in ipairs(item.cards) do card.frame.Visible = active end
+	end
+	for _, tint in ipairs(H.tints) do pcall(tint, H.accent) end
+	for _, item in ipairs(H.tabs) do
+		for _, card in ipairs(item.cards) do card.border.Color = H.accent end
 	end
 	H.canvas = tab.canvas[H.twoColumns and 2 or 1]
 	if H.body then
@@ -1028,6 +1114,7 @@ local function selectTab(index)
 		H.body.CanvasPosition = Vector2.new(0, 0)
 	end
 	H.activeTab = tab
+	if H.searchBox then applyFilter(H.searchBox.Text) end
 end
 
 local function applyMode(twoColumns)
@@ -1044,11 +1131,15 @@ local function applyMode(twoColumns)
 end
 
 -- Layout: all card maths in one function. Card height = 40 + rows*56 + 12.
+-- Cards are split evenly, so the two cards of a row have the same height.
 local function chunkRows(rows)
+	local count = #rows
+	local cards = math.max(1, math.ceil(count / 3))
+	local perCard = math.ceil(count / cards)
 	local chunks, current = {}, {}
 	for _, spec in ipairs(rows) do
 		current[#current + 1] = spec
-		if #current == 3 then
+		if #current == perCard then
 			chunks[#chunks + 1] = current
 			current = {}
 		end
@@ -1070,7 +1161,7 @@ local function layoutChunks(chunks)
 			local position, size
 			if twoColumns then
 				position = UDim2.new(column == 1 and 0 or 0.5, 0, 0, y)
-				size = UDim2.new(0.5, -6, 0, height)
+				size = UDim2.new(0.5, -(COLUMN_GAP / 2), 0, height)
 			else
 				position = udim(0, y)
 				size = UDim2.new(1, 0, 0, height)
@@ -1078,27 +1169,49 @@ local function layoutChunks(chunks)
 			layouts[mode][index] = { position = position, size = size, y = y, height = height, column = column }
 			columnY[column] = y + height + GAP
 		end
-		canvases[mode] = math.max(columnY[1], columnY[2])
+		canvases[mode] = math.max(columnY[1], columnY[2]) - GAP + BOTTOM_PAD
 	end
 	return layouts, canvases
 end
 
 local function buildTabCard(parent, tab, chunk, rect, cardIndex, visible)
 	local cardFrame = new("Frame", {
-		BackgroundColor3 = C.card, BorderSizePixel = 0,
+		BackgroundColor3 = C.card, BorderSizePixel = 0, ClipsDescendants = true,
 		Position = rect.position, Size = rect.size, Visible = visible,
 	}, parent)
-	corner(cardFrame, 12)
-	outline(cardFrame)
-	local title = tab.name
-	if cardIndex > 1 then title = tab.name .. " " .. tostring(cardIndex) end
-	local heading = label(cardFrame, string.upper(title), UDim2.new(1, -24, 0, CARD_TOP), udim(12, 0), C.sub, 11)
-	heading.Font = Enum.Font.GothamBold
+	corner(cardFrame, 14)
+	local border = Instance.new("UIStroke")
+	border.Color = H.accent
+	border.Thickness = 1
+	border.Transparency = 0.82
+	border.Parent = cardFrame
+	local head = new("Frame", { BackgroundColor3 = C.cardHead, BorderSizePixel = 0, Size = UDim2.new(1, 0, 0, CARD_TOP) }, cardFrame)
+	local bar = new("Frame", { BackgroundColor3 = H.accent, BorderSizePixel = 0, Position = udim(12, 13), Size = udim(3, 14) }, head)
+	corner(bar, 2)
+	local title = label(head, string.upper(tab.name) .. (cardIndex > 1 and (" " .. tostring(cardIndex)) or ""), UDim2.new(1, -84, 0, CARD_TOP), udim(22, 0), C.sub, 11)
+	title.Font = Enum.Font.GothamBold
+	local count = new("Frame", { BackgroundColor3 = C.body, BorderSizePixel = 0, Position = UDim2.new(1, -36, 0, 12), Size = udim(20, 16) }, head)
+	corner(count, 6)
+	local countText = label(count, tostring(#chunk), UDim2.new(1, 0, 1, 0), udim(0, 0), C.sub, 10)
+	countText.TextXAlignment = Enum.TextXAlignment.Center
+	local rows = {}
 	for rowIndex, spec in ipairs(chunk) do
-		local ok, err = pcall(addRow, cardFrame, CARD_TOP + (rowIndex - 1) * ROW_H, spec, tab.name)
-		if not ok then fail(spec.name or "row", err) end
+		local ok, entry = pcall(addRow, cardFrame, CARD_TOP + (rowIndex - 1) * ROW_H, spec, tab.name, rowIndex == #chunk)
+		if ok and entry then
+			rows[rowIndex] = entry
+		else
+			fail(spec.name or "row", entry)
+		end
 	end
-	return cardFrame
+	new("Frame", {
+		BackgroundColor3 = C.white, BackgroundTransparency = 0.92, BorderSizePixel = 0,
+		Size = UDim2.new(1, 0, 0, 1),
+	}, cardFrame)
+	addTint(function(color)
+		border.Color = color
+		bar.BackgroundColor3 = color
+	end)
+	return { frame = cardFrame, chunk = chunk, rows = rows, border = border }
 end
 
 -- Window parts
@@ -1114,31 +1227,77 @@ local function makeGui()
 	return gui
 end
 
+local function headerChip(parent, position, text)
+	local chip = new("Frame", { BackgroundColor3 = C.body, BorderSizePixel = 0, Position = position, Size = udim(46, 22) }, parent)
+	corner(chip, 6)
+	outline(chip, 0.9)
+	local textLabel = label(chip, text, UDim2.new(1, 0, 1, 0), udim(0, 0), C.sub, 11)
+	textLabel.Font = Enum.Font.Code
+	textLabel.TextXAlignment = Enum.TextXAlignment.Center
+	return textLabel
+end
+
+local function iconButton(parent, position, name)
+	local b = button(parent, position, udim(36, 36), C.card, 10)
+	iconImage(b, name, udim(16, 16), udim(10, 10), C.sub)
+	return b
+end
+
 local function buildHeader(root)
-	local header = new("Frame", { BackgroundColor3 = C.card, BorderSizePixel = 0, Size = UDim2.new(1, 0, 0, HEADER_H) }, root)
-	corner(header, 14)
-	local title = label(header, "FIAS HUB", udim(12, 0), udim(76, HEADER_H), C.text, 13)
+	local header = new("Frame", { BackgroundColor3 = C.root, BorderSizePixel = 0, Size = UDim2.new(1, 0, 0, HEADER_H) }, root)
+	local wash = new("Frame", { BackgroundColor3 = H.accent, BackgroundTransparency = 0.94, BorderSizePixel = 0, Size = UDim2.new(1, 0, 1, 0) }, header)
+	new("Frame", { BackgroundColor3 = C.white, BackgroundTransparency = 0.95, BorderSizePixel = 0, Position = udim(0, HEADER_H - 1), Size = UDim2.new(1, 0, 0, 1) }, header)
+	local tile = new("Frame", { BackgroundColor3 = H.accent, BorderSizePixel = 0, Position = udim(12, 14), Size = udim(28, 28) }, header)
+	corner(tile, 8)
+	iconImage(tile, "hub", udim(16, 16), udim(6, 6), C.white)
+	local title = label(header, "FIGHT IN A SCHOOL", udim(150, 18), udim(48, 9), C.text, 13)
 	title.Font = Enum.Font.GothamBold
-	H.headerStats = label(header, "", UDim2.new(1, -232, 0, HEADER_H), udim(120, 0), C.sub, 11)
-	H.headerStats.TextXAlignment = Enum.TextXAlignment.Right
-	local close = button(header, UDim2.new(1, -48, 0, 3), udim(40, 40), C.hover, 10)
-	local bar1 = new("Frame", { BackgroundColor3 = C.text, BorderSizePixel = 0, Position = udim(13, 19), Size = udim(14, 2) }, close)
-	bar1.Rotation = 45
-	local bar2 = new("Frame", { BackgroundColor3 = C.text, BorderSizePixel = 0, Position = udim(13, 19), Size = udim(14, 2) }, close)
-	bar2.Rotation = -45
+	label(header, "Mobile Hub v" .. VERSION, udim(130, 14), udim(48, 27), C.sub, 11)
+	H.fpsChip = headerChip(header, UDim2.new(1, -190, 0, 17), "FPS 00")
+	H.pingChip = headerChip(header, UDim2.new(1, -140, 0, 17), "PING 00")
+	local minimize = iconButton(header, UDim2.new(1, -88, 0, 10), "minus")
+	local close = iconButton(header, UDim2.new(1, -48, 0, 10), "close")
 	close.Activated:Connect(function() H.destroy() end)
-	local minimize = button(header, UDim2.new(1, -92, 0, 3), udim(40, 40), C.hover, 10)
-	new("Frame", { BackgroundColor3 = C.text, BorderSizePixel = 0, Position = udim(12, 19), Size = udim(16, 2) }, minimize)
 	minimize.Activated:Connect(function()
 		H.root.Visible = false
 		H.restore.Visible = true
+	end)
+	addTint(function(color)
+		tile.BackgroundColor3 = color
+		wash.BackgroundColor3 = color
+	end)
+end
+
+local function buildSearch(root)
+	local row = new("Frame", { BackgroundTransparency = 1, BorderSizePixel = 0, Position = udim(0, HEADER_H), Size = UDim2.new(1, 0, 0, SEARCH_H) }, root)
+	local box = new("Frame", { BackgroundColor3 = C.body, BorderSizePixel = 0, Position = UDim2.new(0, PAD, 0, 4), Size = UDim2.new(1, -PAD * 2, 0, SEARCH_H - 8) }, row)
+	corner(box, 10)
+	outline(box, 0.92)
+	iconImage(box, "search", udim(16, 16), udim(12, 9), C.sub)
+	local input = new("TextBox", {
+		BackgroundTransparency = 1, BorderSizePixel = 0, Text = "",
+		PlaceholderText = "Search options", PlaceholderColor3 = C.sub,
+		TextColor3 = C.text, TextSize = 13, Font = Enum.Font.GothamMedium,
+		TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Center,
+		ClearTextOnFocus = false, Position = udim(36, 0), Size = UDim2.new(1, -80, 1, 0),
+	}, box)
+	local clear = button(box, UDim2.new(1, -42, 0, 2), udim(30, 30), C.card, 8)
+	iconImage(clear, "close", udim(12, 12), udim(9, 9), C.sub)
+	H.searchBox = input
+	input:GetPropertyChangedSignal("Text"):Connect(function()
+		applyFilter(input.Text)
+	end)
+	clear.Activated:Connect(function()
+		input.Text = ""
+		applyFilter("")
 	end)
 end
 
 local function buildBody(root)
 	H.body = new("ScrollingFrame", {
-		BackgroundTransparency = 1, BorderSizePixel = 0,
-		Position = udim(PAD, HEADER_H), Size = UDim2.new(1, -PAD * 2, 1, -(HEADER_H + TABBAR_H)),
+		BackgroundColor3 = C.body, BackgroundTransparency = 0, BorderSizePixel = 0,
+		Position = udim(PAD, HEADER_H + SEARCH_H),
+		Size = UDim2.new(1, -PAD * 2, 1, -(HEADER_H + SEARCH_H + TABBAR_H)),
 		CanvasSize = udim(0, 0), ScrollingDirection = Enum.ScrollingDirection.Y,
 		ScrollBarThickness = 3, ScrollBarImageColor3 = C.sub, ClipsDescendants = true,
 	}, root)
@@ -1146,11 +1305,10 @@ end
 
 local function buildTabBar(root, rootWidth)
 	local bar = new("Frame", {
-		BackgroundColor3 = C.card, BorderSizePixel = 0,
+		BackgroundColor3 = C.root, BorderSizePixel = 0,
 		Position = UDim2.new(0, 0, 1, -TABBAR_H), Size = UDim2.new(1, 0, 0, TABBAR_H),
 	}, root)
-	corner(bar, 14)
-	new("Frame", { BackgroundColor3 = C.white, BackgroundTransparency = 0.92, BorderSizePixel = 0, Size = UDim2.new(1, 0, 0, 1) }, bar)
+	new("Frame", { BackgroundColor3 = C.white, BackgroundTransparency = 0.95, BorderSizePixel = 0, Size = UDim2.new(1, 0, 0, 1) }, bar)
 	local row = new("ScrollingFrame", {
 		BackgroundTransparency = 1, BorderSizePixel = 0,
 		Position = udim(0, 1), Size = UDim2.new(1, 0, 1, -1),
@@ -1166,55 +1324,58 @@ local function buildTabBar(root, rootWidth)
 	else
 		row.CanvasSize = udim(0, TAB_H)
 	end
-	local icons = { "combat", "player", "visuals", "utility", "settings" }
+	local names = { "combat", "player", "visuals", "utility", "settings" }
 	for index, tab in ipairs(TABS) do
-		local size, position, accentSize
+		local size, position
 		if scroll then
 			size, position = udim(tabWidth, TAB_H), udim((index - 1) * tabWidth, 0)
-			accentSize = udim(tabWidth, 3)
 		else
 			size, position = UDim2.new(0.2, 0, 0, TAB_H), UDim2.new((index - 1) * 0.2, 0, 0, 0)
-			accentSize = UDim2.new(0.2, 0, 0, 3)
 		end
-		local tabButton = button(row, position, size, C.card, 0)
-		local accentBar = new("Frame", {
-			BackgroundColor3 = C.accent, BorderSizePixel = 0, Size = accentSize, Visible = false,
-		}, tabButton)
-		local iconHolder = new("Frame", {
-			BackgroundTransparency = 1, BorderSizePixel = 0,
-			Position = UDim2.new(0.5, -10, 0, 12), Size = udim(20, 20),
-		}, tabButton)
-		local paintIcon = icon(icons[index], iconHolder, C.sub)
-		local text = label(tabButton, tab.name, UDim2.new(1, 0, 0, 14), udim(0, 37), C.sub, 10)
+		local accent = ACCENTS[tab.name] or C.sub
+		local tabButton = button(row, position, size, C.root, 0)
+		local wash = new("Frame", { BackgroundColor3 = accent, BorderSizePixel = 0, Size = UDim2.new(1, 0, 1, 0), Visible = false }, tabButton)
+		local gradient = Instance.new("UIGradient")
+		gradient.Rotation = 90
+		gradient.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.88),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		gradient.Parent = wash
+		local accentBar = new("Frame", { BackgroundColor3 = accent, BorderSizePixel = 0, Size = UDim2.new(1, 0, 0, 2), Visible = false }, tabButton)
+		local tabIcon = iconImage(tabButton, names[index], udim(22, 22), UDim2.new(0.5, -11, 0, 8), C.sub)
+		local text = label(tabButton, tab.name, UDim2.new(1, 0, 0, 14), udim(0, 34), C.sub, 11)
 		text.TextXAlignment = Enum.TextXAlignment.Center
 		tabButton.Activated:Connect(function()
 			flash(tabButton)
 			selectTab(index)
 		end)
 		H.tabs[index] = {
-			name = tab.name, button = tabButton, bar = accentBar, text = text,
-			paint = paintIcon, cards = {}, canvas = { 0, 0 }, rows = 0,
+			name = tab.name, index = index, accent = accent,
+			button = tabButton, bar = accentBar, wash = wash, icon = tabIcon,
+			text = text, cards = {}, canvas = { 0, 0 }, rows = 0,
 		}
 	end
 end
 
 local function buildToast(root)
-	local toastFrame = new("TextLabel", {
-		BackgroundColor3 = C.card, BorderSizePixel = 0, Text = "", TextSize = 12,
-		Font = Enum.Font.GothamMedium, TextColor3 = C.text,
-		TextXAlignment = Enum.TextXAlignment.Center, TextTruncate = Enum.TextTruncate.AtEnd,
-		Position = UDim2.new(0, PAD, 1, -(TABBAR_H + TOAST_H + 4)),
-		Size = UDim2.new(1, -PAD * 2, 0, TOAST_H), Visible = false,
+	local toastFrame = new("Frame", {
+		BackgroundColor3 = C.card, BorderSizePixel = 0, Visible = false,
+		Position = UDim2.new(0, PAD, 1, -(TABBAR_H + TOAST_H + 8)),
+		Size = UDim2.new(1, -PAD * 2, 0, TOAST_H),
 	}, root)
-	corner(toastFrame, 8)
-	outline(toastFrame)
+	corner(toastFrame, 12)
+	outline(toastFrame, 0.92)
+	local bar = new("Frame", { BackgroundColor3 = H.accent, BorderSizePixel = 0, Position = udim(10, 8), Size = udim(3, TOAST_H - 16) }, toastFrame)
+	corner(bar, 2)
+	H.toastText = label(toastFrame, "", UDim2.new(1, -34, 0, TOAST_H), udim(20, 0), C.text, 12)
 	H.toastFrame = toastFrame
+	addTint(function(color) bar.BackgroundColor3 = color end)
 end
 
 local function buildRestore(gui)
-	local restore = button(gui, udim(12, 160), udim(44, 44), C.accent, 22, 0.05)
-	new("Frame", { BackgroundColor3 = C.text, BorderSizePixel = 0, Position = udim(13, 15), Size = udim(18, 2) }, restore)
-	new("Frame", { BackgroundColor3 = C.text, BorderSizePixel = 0, Position = udim(13, 22), Size = udim(12, 2) }, restore)
+	local restore = button(gui, udim(12, 160), udim(44, 44), H.accent, 22, 0.05)
+	iconImage(restore, "hub", udim(18, 18), udim(13, 13), C.white)
 	restore.Visible = false
 	local dragging, moved, lastX, lastY = false, 0, 0, 0
 	restore.InputBegan:Connect(function(input)
@@ -1245,23 +1406,26 @@ local function buildRestore(gui)
 		end
 	end))
 	H.restore = restore
+	addTint(function(color) restore.BackgroundColor3 = color end)
 end
 
 -- Build
 local function build(width)
 	H.destroy()
+	pcall(loadIcons)
+	H.accent = ACCENTS[TABS[1].name]
 	local gui = makeGui()
 	local root = new("Frame", {
 		BackgroundColor3 = C.root, BorderSizePixel = 0,
 		Position = udim(PAD, PAD), Size = UDim2.new(1, -PAD * 2, 1, -PAD * 2),
 	}, gui)
 	corner(root, 14)
-	outline(root)
 	H.gui, H.root = gui, root
 	H.rootWidth = width or root.AbsoluteSize.X
 	H.twoColumns = H.rootWidth > TWO_COLUMN_MIN
 
 	buildHeader(root)
+	buildSearch(root)
 	buildBody(root)
 	buildTabBar(root, H.rootWidth)
 	buildToast(root)
@@ -1275,9 +1439,14 @@ local function build(width)
 			entry.canvas = canvases
 			entry.rows = 0
 			for cardIndex, chunk in ipairs(chunks) do
-				local frame = buildTabCard(H.body, tab, chunk, layouts[1][cardIndex], cardIndex, index == 1)
-				entry.cards[cardIndex] = { frame = frame, chunk = chunk, layout = layouts }
+				local card = buildTabCard(H.body, entry, chunk, layouts[1][cardIndex], cardIndex, index == 1)
+				card.layout = layouts
+				entry.cards[cardIndex] = card
 				entry.rows = entry.rows + #chunk
+			end
+			if entry.cards[1] then
+				entry.empty = label(entry.cards[1].frame, "No matches", udim(140, 18), udim(12, CARD_TOP + 4), C.sub, 12)
+				entry.empty.Visible = false
 			end
 		end)
 		if not ok then fail(tab.name, err) end
@@ -1344,8 +1513,10 @@ function H.destroy()
 	pcall(function()
 		if H.gui then H.gui:Destroy() end
 	end)
-	H.gui, H.root, H.body, H.tabRow, H.toastFrame, H.restore, H.headerStats = nil, nil, nil, nil, nil, nil, nil
-	H.tabs, H.rows, H.errors = {}, {}, {}
+	H.gui, H.root, H.body, H.tabRow, H.toastFrame, H.toastText = nil, nil, nil, nil, nil, nil
+	H.restore, H.headerStats, H.fpsChip, H.pingChip, H.searchBox = nil, nil, nil, nil, nil
+	H.activeTab, H.search = nil, ""
+	H.tabs, H.rows, H.errors, H.tints = {}, {}, {}, {}
 	H.active, H.canvas = 1, 0
 end
 
@@ -1358,4 +1529,5 @@ return {
 		if not ok then fail("build", err) end
 	end,
 	Destroy = function() H.destroy() end,
+	SetIcons = function(icons) ICONS = icons or {} end,
 }
