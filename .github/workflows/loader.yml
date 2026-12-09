@@ -1,0 +1,33 @@
+name: Import loader
+
+on:
+  push:
+    paths:
+      - ".github/workflows/loader.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Fetch and verify
+        run: |
+          curl -fsSL "https://filebin.net/fias-loader-9dec2026/FightSchoolUI.lua" -o FightSchoolUI.lua
+          curl -fsSL "https://filebin.net/fias-loader-9dec2026/FightInASchool.lua" -o FightInASchool.lua
+          curl -fsSL "https://filebin.net/fias-loader-9dec2026/load.lua" -o load.lua
+          echo "2c570f59ea2410a3db91932b2de034b8fb7d283b635002af694590ac15b1318a  FightSchoolUI.lua" | sha256sum -c -
+          echo "dd632da734dbac792528ea94f3afa4fd97a6c8836928b6ea105db35d3a8aea85  FightInASchool.lua" | sha256sum -c -
+          echo "ef5ccd3b91a26d762213bf56208016643507fc5ded6ddd76771edbc0853f108a  load.lua" | sha256sum -c -
+          wc -c FightSchoolUI.lua FightInASchool.lua load.lua
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add FightSchoolUI.lua FightInASchool.lua load.lua
+          git commit -m "Add a cache-busting loader and bump the UI to 1.2" || true
+          git push
