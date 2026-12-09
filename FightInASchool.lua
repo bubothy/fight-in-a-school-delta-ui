@@ -22,7 +22,7 @@
 ]]
 
 local GAME_ID = 17698425045
-local SCRIPT_VERSION = "1.4.2"
+local SCRIPT_VERSION = "1.5.0"
 local CACHE_VERSION = "2.3"
 local LIBRARY_URL = "https://raw.githubusercontent.com/bubothy/fight-in-a-school-delta-ui/main/FightSchoolUI.lua"
 local ENV = (getgenv and getgenv()) or _G
@@ -359,6 +359,176 @@ function Game:Remote(...)
 	return nil
 end
 
+-- ==========================================================================
+-- The exact places the public scripts use, in their order. No name guessing.
+-- ==========================================================================
+
+local function childNamed(parent, name)
+	if not parent then
+		return nil
+	end
+	local ok, child = pcall(function()
+		return parent:FindFirstChild(name, true)
+	end)
+	if ok then
+		return child
+	end
+	return nil
+end
+
+local function firstRemote(parent)
+	if not parent then
+		return nil
+	end
+	local found = nil
+	pcall(function()
+		found = parent:FindFirstChildWhichIsA("RemoteEvent") or parent:FindFirstChildWhichIsA("RemoteFunction")
+	end)
+	if found then
+		return found
+	end
+	pcall(function()
+		for _, child in ipairs(parent:GetChildren()) do
+			if child:IsA("RemoteEvent") or child:IsA("RemoteFunction") then
+				found = child
+				break
+			end
+		end
+	end)
+	return found
+end
+
+local function describe(remote)
+	if not remote then
+		return "missing"
+	end
+	local class = "Instance"
+	pcall(function()
+		class = tostring(remote.ClassName)
+	end)
+	local full = "?"
+	pcall(function()
+		full = tostring(remote:GetFullName())
+	end)
+	return "found (" .. class .. ") " .. full
+end
+
+-- LocalPlayer.Communicate.Interface.RemoteEvent
+function Game:PlayerCommunicate()
+	local player = LP
+	if not player then
+		return nil
+	end
+	local communicate = childNamed(player, "Communicate")
+	if not communicate then
+		return nil
+	end
+	local interface = childNamed(communicate, "Interface")
+	if not interface then
+		return nil
+	end
+	return firstRemote(interface)
+end
+
+-- ReplicatedStorage.Communicate.*
+function Game:SharedCommunicate()
+	local folder = childNamed(ReplicatedStorage, "Communicate")
+	if not folder then
+		return nil
+	end
+	return firstRemote(folder)
+end
+
+-- Character.Core.Communicate.*
+function Game:CharacterCommunicate()
+	local character = self:Character()
+	if not character then
+		return nil
+	end
+	local core = childNamed(character, "Core")
+	if not core then
+		return nil
+	end
+	local communicate = childNamed(core, "Communicate")
+	if not communicate then
+		return nil
+	end
+	return firstRemote(communicate)
+end
+
+-- First found in the order above.
+function Game:CommandRemote()
+	local remote = self:PlayerCommunicate()
+	if remote then
+		return remote, "Communicate.Interface.RemoteEvent"
+	end
+	remote = self:SharedCommunicate()
+	if remote then
+		return remote, "ReplicatedStorage.Communicate." .. tostring(remote.Name)
+	end
+	remote = self:CharacterCommunicate()
+	if remote then
+		return remote, "Character.Core.Communicate." .. tostring(remote.Name)
+	end
+	return nil, nil
+end
+
+function Game:CommandStyle()
+	local style = nil
+	if Script.Win and Script.Win.flags then
+		style = Script.Win.flags["FIAS_CommandStyle"]
+	end
+	if tostring(style or "") == "name plus character" then
+		return "name plus character"
+	end
+	return "name only"
+end
+
+-- Send one named command on the first real path. The keyword matcher is the
+-- last fallback only.
+function Game:SendCommand(label, command, ...)
+	local remote, path = self:CommandRemote()
+	if not remote then
+		local entry = self:MatchRemote(string.lower(tostring(command)))
+		if entry then
+			remote = entry.Instance
+			path = entry.Path .. " (keyword match)"
+		end
+	end
+	if not remote then
+		self:Fail({ Name = label }, "No Communicate remote")
+		return false
+	end
+	self._commandPaths = self._commandPaths or {}
+	if not self._commandPaths[label] then
+		self._commandPaths[label] = path
+		if Script.Win then
+			Script.Win:Log(tostring(label) .. " -> " .. tostring(path) .. "  command: " .. tostring(command), "info")
+		end
+	end
+
+	local character = self:Character()
+	local payload = { command }
+	local useCharacter = self:CommandStyle() == "name plus character" and character ~= nil
+	if not useCharacter and self.signatures and self.signatures[path] then
+		-- If the game's own calls pass a second Instance, match that shape.
+		local list = self.signatures[path]
+		local newest = list and list[#list]
+		local second = newest and newest.types and newest.types[2]
+		if second == "Instance" or second == "Model" or second == "Player" then
+			useCharacter = character ~= nil
+		end
+	end
+	if useCharacter then
+		table.insert(payload, character)
+	end
+	for _, value in ipairs({ ... }) do
+		table.insert(payload, value)
+	end
+	local spread = table.unpack or unpack
+	return self:Fire(remote, spread(payload))
+end
+
 function Game:RequireRemote(label, ...)
 	local entry = self:MatchRemote(...)
 	if not entry then
@@ -523,6 +693,20 @@ function Game:DumpRemotes()
 	for _, entry in ipairs(self.remotes) do
 		local verb = (entry.Kind == "RemoteFunction") and "invoke" or "fire"
 		table.insert(lines, entry.Path .. "  " .. verb .. "  " .. self:SignatureText(entry.Path))
+	end
+	table.insert(lines, "Public script paths:")
+	table.insert(lines, "Communicate.Interface.RemoteEvent = " .. describe(self:PlayerCommunicate()))
+	table.insert(lines, "ReplicatedStorage.Communicate = " .. describe(self:SharedCommunicate()))
+	table.insert(lines, "Character.Core.Communicate = " .. describe(self:CharacterCommunicate()))
+	table.insert(lines, "Command paths:")
+	local commands = self._commandPaths or {}
+	local anyCommand = false
+	for label, path in pairs(commands) do
+		anyCommand = true
+		table.insert(lines, label .. " -> " .. tostring(path))
+	end
+	if not anyCommand then
+		table.insert(lines, "(no command has been sent yet)")
 	end
 	table.insert(lines, "Chosen mapping:")
 	local chosen = self._chosen or {}
@@ -1676,16 +1860,15 @@ define("Rage", "Auto Weave", {
 		{ type = "slider", Name = "Delay", Min = 0.1, Max = 2, Default = 0.5, Step = 0.01, Decimals = 2, Suffix = "s" },
 	},
 	Start = function(ctx)
-		local remote = Game:Remote("weave", "dodge")
-		if not remote then
-			return ctx:Unavailable("No weave remote")
+		if not Game:CommandRemote() then
+			return ctx:Unavailable("No Communicate remote")
 		end
 		ctx:Every(0.1, function()
 			if os.clock() < (ctx.state.next or 0) then
 				return
 			end
 			ctx.state.next = os.clock() + ctx:Number("Delay", 0.5)
-			fireAndWarn(ctx, remote, "weave")
+			Game:SendCommand("Auto Weave", "Weave")
 		end)
 	end,
 })
@@ -1713,6 +1896,8 @@ define("Rage", "Weave Glide", {
 				root.CFrame = root.CFrame + direction * ctx:Number("Distance", 12)
 				root.AssemblyLinearVelocity = direction * ctx:Number("Power", 35) + Vector3.new(0, 15, 0)
 			end)
+			-- The game's own weave command, on the real path when it exists.
+			Game:SendCommand("Weave Glide", "Weave")
 		end)
 	end,
 })
@@ -1720,15 +1905,14 @@ define("Rage", "Weave Glide", {
 define("Rage", "Player Throw", {
 	Desc = "Fire the throw remote at the nearest player.",
 	Start = function(ctx)
-		local remote = Game:Remote("throw", "grab", "toss")
-		if not remote then
-			return ctx:Unavailable("No throw remote")
+		if not Game:CommandRemote() then
+			return ctx:Unavailable("No Communicate remote")
 		end
 		ctx:Every(0.6, function()
 			local target = Game:Nearest(20, { players = true, npcs = false })
 			if target then
 				Game:Face(target.root.Position)
-				fireAndWarn(ctx, remote, "throw", target.character)
+				Game:SendCommand("Player Throw", "Throw")
 			end
 		end)
 	end,
@@ -1966,6 +2150,17 @@ define("Farm", "Respect Farm", {
 			Game:Teleport(ring.position + Vector3.new(0, 3, 0))
 			fireAndWarn(ctx, remote, "respect")
 		end)
+	end,
+})
+
+define("Farm", "Pickup", {
+	Desc = "Send the Pickup command on the real Communicate path.",
+	Button = true,
+	Action = function()
+		if Game:SendCommand("Pickup", "Pickup") then
+			return true, "Pickup sent"
+		end
+		return false, "No Communicate remote"
 	end,
 })
 
@@ -3170,6 +3365,17 @@ define("Movement", "Spin", {
 	end,
 })
 
+define("Teleport", "Teleport To VC", {
+	Desc = "Send the TeleportToVC command on the real Communicate path.",
+	Button = true,
+	Action = function()
+		if Game:SendCommand("Teleport To VC", "TeleportToVC") then
+			return true, "TeleportToVC sent"
+		end
+		return false, "No Communicate remote"
+	end,
+})
+
 define("Teleport", "Nearest Player", {
 	Desc = "Teleport to the closest other player.",
 	Button = true,
@@ -3611,6 +3817,18 @@ define("Settings", "Window Scale", {
 					Script.Win:SetScale(value)
 				end
 			end,
+		},
+	},
+})
+
+define("Settings", "Command Style", {
+	Desc = "How a command goes out: the name alone, or the name and your character.",
+	NoToggle = true,
+	Options = {
+		{
+			type = "dropdown", Name = "Command style",
+			Values = { "name only", "name plus character" },
+			Default = "name only", Flag = "FIAS_CommandStyle",
 		},
 	},
 })

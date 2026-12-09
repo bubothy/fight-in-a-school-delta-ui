@@ -210,21 +210,40 @@ warning and does not kill the menu.
 
 ## Remotes
 
-The script does not guess remote names. At start it indexes every
-`RemoteEvent`, `UnreliableRemoteEvent` and `RemoteFunction` under
-`ReplicatedStorage`, `ReplicatedFirst`, `workspace` and `PlayerGui`. A feature
-scores each remote: 3 points for a keyword in the name, 1 for a keyword in the
-folder path. The best score wins and the choice is logged in the hub console,
-for example `Silent Hit -> ReplicatedStorage.Combat.Hit`.
+Some commands now use the exact paths that public scripts for this game use,
+tried in this order:
+
+1. `LocalPlayer.Communicate.Interface.RemoteEvent`
+2. `ReplicatedStorage.Communicate.*`
+3. `Character.Core.Communicate.*`
+
+The first one that exists wins, and the hub console logs the path, for example
+`Auto Weave -> Communicate.Interface.RemoteEvent  command: Weave`. The old
+keyword matcher stays only as a last fallback, and it is marked as such in the
+Remote Dump.
+
+Commands sent on those paths:
+
+- Auto Weave and Weave Glide send `Weave`.
+- Player Throw sends `Throw`.
+- Farm -> Pickup sends `Pickup`.
+- Teleport -> Teleport To VC sends `TeleportToVC`.
+
+Settings -> **Command Style** chooses `name only` or `name plus character`. Use
+`name plus character` when the server wants the character as the second
+argument. If the recorder has already seen a second Instance argument on that
+remote, the hub adds the character too.
+
+**Utility -> Remote Dump** prints every path as `found (RemoteEvent)` with its
+full name, or `missing`, plus the command each feature sent.
+
+Every other feature keeps the honest `Unavailable` behaviour, and its row says
+`Not available in this game build`.
 
 The recorder wraps `FireServer` and `InvokeServer` on the indexed remotes and
-keeps the last 20 argument shapes for each one. **Utility -> Remote Dump** logs
-the whole list, one remote per line, and copies it to the clipboard when
-`setclipboard` exists.
-
-A feature that needs a remote and finds no match turns itself off, says so in
-the console, and its row text changes to `Unavailable - Not available in this
-game build`. No toggle stays on and quietly does nothing.
+keeps the last 20 argument shapes for each one. A feature with no match turns
+itself off, says so in the console, and its row text changes to
+`Unavailable - Not available in this game build`.
 
 ## Diagnostics
 
