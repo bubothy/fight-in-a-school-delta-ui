@@ -22,8 +22,8 @@
 ]]
 
 local GAME_ID = 17698425045
-local SCRIPT_VERSION = "1.7.0"
-local CACHE_VERSION = "2.5"
+local SCRIPT_VERSION = "1.8.0"
+local CACHE_VERSION = "2.6"
 local LIBRARY_URL = "https://raw.githubusercontent.com/bubothy/fight-in-a-school-delta-ui/main/FightSchoolUI.lua"
 local ENV = (getgenv and getgenv()) or _G
 
@@ -4597,6 +4597,13 @@ function Script.RebuildCategory(name)
 				end,
 			})
 			diagnosticsCard:Button({
+				Name = "Dump page",
+				Callback = function()
+					Win:PageDump()
+					Win:Notify({ Title = "Dump", Content = "The dump is in the executor log", Type = "info" })
+				end,
+			})
+			diagnosticsCard:Button({
 				Name = "Notify report",
 				Callback = function()
 					local lines = Win:PushDiagnostics(Script.AlertLines())
@@ -4640,7 +4647,10 @@ function Script.RebuildCategory(name)
 	Script.LogDiagnostics(true)
 
 	-- No tab may be blank without a line in the console. The readout says why.
+	Win:CheckRootText()
 	local blankTabs = Win:CheckTabs()
+	-- What is really inside the content, once, in the executor log.
+	Win:PageDump()
 	if #blankTabs > 0 then
 		Win:Notify({
 			Title = "Blank tab",

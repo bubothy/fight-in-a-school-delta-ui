@@ -113,14 +113,27 @@ Run the script a second time. The library removes the old window with the same
   window buttons.
 - Every list scrolls with a finger.
 
-The pages, cards and rows are placed by Roblox, not by numbers in the script.
-A page is a `Frame` with `AutomaticSize = Y` and a `UIListLayout` with 8 px
-gaps. A card is a `Frame` with `AutomaticSize = Y`, its own `UIListLayout` and
-10 px of `UIPadding`. A row is `Size = UDim2.new(1, 0, 0, rowHeight)` and a
-`LayoutOrder`. The content `ScrollingFrame` has `AutomaticCanvasSize = Y`, so
-its canvas follows the active page. A page cannot come out blank because one of
-our numbers came out zero. The old manual path is still there for
+The cards are placed by Roblox, not by numbers in the script. There is no page
+layer: the cards of the active tab are children of the content `ScrollingFrame`
+itself, and the other tabs keep their cards in a hidden `CardHolder` frame. The
+content has one `UIListLayout` (12 px gaps, `LayoutOrder`, vertical, left) and
+`AutomaticCanvasSize = Y`. A card is a `Frame` with `AutomaticSize = Y`, its own
+`UIListLayout` and 10 px of `UIPadding`. A row is
+`Size = UDim2.new(1, 0, 0, rowHeight)` and a `LayoutOrder`. On every tab change
+the old cards go to the holder, the new cards go into the content and the
+content scrolls back to the top. The old page path is still there for
 `CreateWindow({ Layout = "manual" })`, but the default is `Layout = "auto"`.
+
+After the build, `Win:PageDump()` writes one group to the executor log:
+
+```
+Dump Combat: cards=16 inContent=16 inHolder=0
+card1 abs=708x140 kids=8 layout=yes auto=Y rows=3
+row1 abs=688x46
+content abs=708x540 canvas=1860 layout=yes
+```
+
+**Settings -> Diagnostics -> Dump page** writes it again.
 
 After the build every category is counted. A category with no visible card
 above 0 px writes `Blank tab: <name> page abs: <w>x<h>` to the console and turns
@@ -278,7 +291,7 @@ The panel has a **Copy** button. It tries `setclipboard`, then
 says `Console copied (N lines)` or `Clipboard is not available in this
 executor`. If no clipboard exists, **Select** opens the same text in a box. Long
 press the text, then use the phone's own copy menu. The copied text starts with
-`FIAS HUB 1.7.0  UI 2.5` and keeps the last 200 lines.
+`FIAS HUB 1.8.0  UI 2.6` and keeps the last 200 lines.
 
 **Settings -> Debug readout** draws a red box at the top of the content area
 with the measured facts, one line each, and updates it twice a second:

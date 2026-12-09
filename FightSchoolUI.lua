@@ -67,7 +67,7 @@
 ]]
 
 local ENV = (getgenv and getgenv()) or _G
-local VERSION = "2.5"
+local VERSION = "2.6"
 
 do -- Remove the previous run before it can fight with the new one.
 	local ok, old = pcall(function()
@@ -3468,7 +3468,7 @@ function Window:_checkRects()
 		w, h = self:ContentRect()
 	end
 	local page = self._active and self._active._page
-	if page then
+	if page and not self._auto then
 		warn("FIAS " .. self:_rectText("page " .. tostring(self._active.Name), page))
 		local pw, ph = 0, 0
 		pcall(function()
@@ -3509,6 +3509,26 @@ function Window:_usePlainColumn()
 		ZIndex = 40,
 	}, self.win)
 	self._plain = frame
+	if self._auto then
+		Util.new("UIListLayout", {
+			Name = "PlainList",
+			SortOrder = Enum.SortOrder.LayoutOrder,
+			Padding = UDim.new(0, 12),
+			FillDirection = Enum.FillDirection.Vertical,
+			HorizontalAlignment = Enum.HorizontalAlignment.Left,
+			VerticalAlignment = Enum.VerticalAlignment.Top,
+		}, frame)
+		if self._active then
+			for _, card in ipairs(self._active._cards or {}) do
+				if card.Frame then
+					pcall(function()
+						card.Frame.Parent = frame
+					end)
+				end
+			end
+		end
+		return frame
+	end
 	local page = self._active and self._active._page
 	if page then
 		pcall(function()
@@ -4264,8 +4284,26 @@ function Window:_buildContent()
 		ZIndex = 5,
 	}, self.win)
 	if self._auto then
-		-- The canvas follows the visible page, so no manual stacking.
+		-- No page layer: the cards sit straight in the content and Roblox
+		-- stacks them. The canvas follows those cards.
 		self.content.AutomaticCanvasSize = Enum.AutomaticSize.Y
+		self.content.CanvasSize = UDim2.fromOffset(0, 0)
+		Util.new("UIListLayout", {
+			Name = "AutoList",
+			SortOrder = Enum.SortOrder.LayoutOrder,
+			Padding = UDim.new(0, 12),
+			FillDirection = Enum.FillDirection.Vertical,
+			HorizontalAlignment = Enum.HorizontalAlignment.Left,
+			VerticalAlignment = Enum.VerticalAlignment.Top,
+		}, self.content)
+		self._holder = Util.new("Frame", {
+			Name = "CardHolder",
+			BackgroundTransparency = 1,
+			BorderSizePixel = 0,
+			Size = UDim2.fromOffset(0, 0),
+			Visible = false,
+			ZIndex = 1,
+		}, self.win)
 	end
 
 	self.searchPage = Util.new("Frame", {
@@ -4364,16 +4402,17 @@ function Window:_stackActivePage()
 			self._active = self._categories[1]
 		end
 		for _, cat in ipairs(self._categories) do
-			if cat._page then
-				cat._page.Visible = (cat == self._active)
+			local host = self._plain or self.content
+		local target = (cat == self._active) and host or self._holder
+			for _, card in ipairs(cat._cards or {}) do
+				local frame = card.Frame
+				if frame and frame.Parent ~= target then
+					pcall(function()
+						frame.Parent = target
+						frame.Visible = true
+					end)
+				end
 			end
-		end
-		if self._plain and self._active and self._active._page and self._active._page.Parent ~= self._plain then
-			pcall(function()
-				self._active._page.Parent = self._plain
-				self._active._page.Size = UDim2.new(1, 0, 0, 0)
-				self._active._page.Position = UDim2.fromOffset(0, 0)
-			end)
 		end
 		return
 	end
@@ -4582,17 +4621,22 @@ end
 function Window:CheckTabs()
 	self.BlankTabs = {}
 	for _, cat in ipairs(self._categories) do
+		local active = (cat == self._active)
 		local count = 0
 		for _, card in ipairs(cat._cards or {}) do
 			local frame = card.Frame
 			if frame and frame.Parent then
-				local visible, height = false, 0
-				pcall(function()
-					visible = frame.Visible ~= false
-					height = frame.AbsoluteSize.Y
-				end)
-				if visible and height > 0 then
+				if not active then
 					count = count + 1
+				else
+					local visible, height = false, 0
+					pcall(function()
+						visible = frame.Visible ~= false
+						height = frame.AbsoluteSize.Y
+					end)
+					if visible and height > 0 then
+						count = count + 1
+					end
 				end
 			end
 		end
@@ -4600,16 +4644,98 @@ function Window:CheckTabs()
 			table.insert(self.BlankTabs, cat.Name)
 			local w, h = 0, 0
 			pcall(function()
-				w = cat._page.AbsoluteSize.X
-				h = cat._page.AbsoluteSize.Y
+				w = self.content.AbsoluteSize.X
+				h = self.content.AbsoluteSize.Y
 			end)
-			self:Log("Blank tab: " .. tostring(cat.Name) .. " page abs: " .. w .. "x" .. h, "error")
+			self:Log("Blank tab: " .. tostring(cat.Name) .. " content abs: " .. w .. "x" .. h, "error")
 		end
 	end
 	if #self.BlankTabs > 0 then
 		self:SetDebugReadout(true)
 	end
 	return self.BlankTabs
+end
+
+-- What is really inside the content and the first card, once.
+function Window:PageDump()
+	local cat = self._active
+	if not cat then
+		warn("Dump: no active category")
+		return "Dump: no active category"
+	end
+	local cards = cat._cards or {}
+	local inContent, inHolder = 0, 0
+	for _, card in ipairs(cards) do
+		local parent = card.Frame and card.Frame.Parent
+		if parent == self.content then
+			inContent = inContent + 1
+		elseif parent == self._holder then
+			inHolder = inHolder + 1
+		end
+	end
+	local lines = {}
+	table.insert(lines, "Dump " .. tostring(cat.Name) .. ": cards=" .. #cards
+		.. " inContent=" .. inContent .. " inHolder=" .. inHolder)
+	local first = cards[1]
+	if first and first.Frame then
+		local w, h, kids, hasLayout, auto, rows = 0, 0, 0, false, "None", 0
+		pcall(function()
+			w = first.Frame.AbsoluteSize.X
+			h = first.Frame.AbsoluteSize.Y
+			kids = #first.Frame:GetChildren()
+			rows = #first._rows
+			if first.Frame.AutomaticSize == Enum.AutomaticSize.Y then
+				auto = "Y"
+			end
+			for _, child in ipairs(first.Frame:GetChildren()) do
+				if child.ClassName == "UIListLayout" then
+					hasLayout = true
+				end
+			end
+		end)
+		table.insert(lines, string.format("card1 abs=%.0fx%.0f kids=%d layout=%s auto=%s rows=%d",
+			w, h, kids, hasLayout and "yes" or "no", auto, rows))
+		local row = first._rows[1]
+		if row and row.frame then
+			local rw, rh = 0, 0
+			pcall(function()
+				rw = row.frame.AbsoluteSize.X
+				rh = row.frame.AbsoluteSize.Y
+			end)
+			table.insert(lines, string.format("row1 abs=%.0fx%.0f", rw, rh))
+		end
+	end
+	local cw, ch, canvas, contentLayout = 0, 0, 0, false
+	pcall(function()
+		cw = self.content.AbsoluteSize.X
+		ch = self.content.AbsoluteSize.Y
+		canvas = self.content.AbsoluteCanvasSize.Y
+		for _, child in ipairs(self.content:GetChildren()) do
+			if child.ClassName == "UIListLayout" then
+				contentLayout = true
+			end
+		end
+	end)
+	table.insert(lines, string.format("content abs=%.0fx%.0f canvas=%.0f layout=%s",
+		cw, ch, canvas, contentLayout and "yes" or "no"))
+	for _, line in ipairs(lines) do
+		warn(line)
+	end
+	return table.concat(lines, "\n")
+end
+
+-- No other code may set a property by name outside Util.setProps.
+function Window:CheckRootText()
+	if not self.root then
+		return false
+	end
+	local ok = pcall(function()
+		return self.root.Text
+	end)
+	if not ok then
+		warn("FIAS root has no Text property, nothing set it")
+	end
+	return ok
 end
 
 -- ==========================================================================
@@ -4730,7 +4856,7 @@ function Card.new(category, opts)
 		BorderSizePixel = 0,
 		Size = UDim2.new(1, -Metrics.PAD * 2, 0, 40),
 		ZIndex = 5,
-	}, category._page)
+	}, self._win._auto and self._win._holder or category._page)
 	Util.corner(self.Frame, 10)
 	Util.stroke(self.Frame, Theme.Line, 1, 0.94)
 	if self._win._auto then
@@ -7037,16 +7163,11 @@ function Window:_createCategory(name, icon)
 		ZIndex = 5,
 	}, self.content)
 	if self._auto then
-		cat._page.AutomaticSize = Enum.AutomaticSize.Y
-		cat._page.Size = UDim2.new(1, -12, 0, 0)
-		Util.new("UIListLayout", {
-			Name = "AutoList",
-			SortOrder = Enum.SortOrder.LayoutOrder,
-			Padding = UDim.new(0, 8),
-			FillDirection = Enum.FillDirection.Vertical,
-			HorizontalAlignment = Enum.HorizontalAlignment.Left,
-			VerticalAlignment = Enum.VerticalAlignment.Top,
-		}, cat._page)
+		-- The page is not in the tree in auto mode. It stays as an empty
+		-- holder so the manual path and the API keep working.
+		pcall(function()
+			cat._page.Parent = self._holder
+		end)
 	end
 
 	local button = Util.new("TextButton", {
@@ -7206,6 +7327,11 @@ function Window:_selectCategory(name, silent)
 	self.searchPage.Visible = false
 	self:_refreshSidebar()
 	self:_stackActivePage()
+	if self._auto then
+		pcall(function()
+			self.content.CanvasPosition = Vector2.new(0, 0)
+		end)
+	end
 	self:_scrollToTop()
 end
 
