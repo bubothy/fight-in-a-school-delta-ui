@@ -22,8 +22,8 @@
 ]]
 
 local GAME_ID = 17698425045
-local SCRIPT_VERSION = "1.4.1"
-local CACHE_VERSION = "2.2"
+local SCRIPT_VERSION = "1.4.2"
+local CACHE_VERSION = "2.3"
 local LIBRARY_URL = "https://raw.githubusercontent.com/bubothy/fight-in-a-school-delta-ui/main/FightSchoolUI.lua"
 local ENV = (getgenv and getgenv()) or _G
 
@@ -3726,9 +3726,22 @@ function Script.ShowFatal(text)
 		gui.Name = "FIAS_Error"
 		gui.IgnoreGuiInset = true
 		gui.ResetOnSpawn = false
+		local screen = Vector2.new(640, 480)
+		pcall(function()
+			local camera = Workspace.CurrentCamera
+			if camera and camera.ViewportSize.X > 0 then
+				screen = camera.ViewportSize
+			end
+		end)
+		-- Full width minus 16 px, height from the text, never taller than the screen.
+		local width = math.max(screen.X - 16, 200)
+		local body = "FIAS HUB stopped:\n" .. tostring(text) .. "\n\nRun it again, then open Settings > Diagnostics."
+		local perLine = math.max(math.floor((width - 20) / 6.2), 20)
+		local lines = math.ceil(#body / perLine) + 3
+		local height = math.min(math.max(lines * 16, 60), math.max(screen.Y - 16, 60))
 		local frame = Instance.new("Frame")
-		frame.Size = UDim2.fromOffset(340, 150)
-		frame.Position = UDim2.fromOffset(12, 12)
+		frame.Size = UDim2.fromOffset(width, height)
+		frame.Position = UDim2.fromOffset(8, 8)
 		frame.BackgroundColor3 = Color3.fromRGB(24, 26, 31)
 		frame.BorderSizePixel = 0
 		frame.Parent = gui
@@ -3738,11 +3751,11 @@ function Script.ShowFatal(text)
 		label.BackgroundTransparency = 1
 		label.TextColor3 = Color3.fromRGB(238, 86, 86)
 		label.TextWrapped = true
-		label.TextSize = 13
+		label.TextSize = 12
 		label.TextXAlignment = Enum.TextXAlignment.Left
 		label.TextYAlignment = Enum.TextYAlignment.Top
 		label.Font = Enum.Font.Gotham
-		label.Text = "FIAS HUB stopped:\n" .. tostring(text) .. "\n\nRun it again, then open Settings > Diagnostics."
+		label.Text = body
 		label.Parent = frame
 		gui.Parent = parent
 	end)
@@ -4125,7 +4138,7 @@ local function Main()
 			Text = "FIAS HUB " .. SCRIPT_VERSION
 				.. "\nTargets game build 17698425045 (Fight In A School)."
 				.. "\nSome features fall back as unavailable when this build lacks the remote or value."
-				.. "\nInterface: FightSchoolUI v2.2. Credit: bubothy",
+				.. "\nInterface: FightSchoolUI v2.3. Credit: bubothy",
 			Height = 86,
 		})
 	end
@@ -4164,8 +4177,17 @@ local function Main()
 		return table.concat(lines, "\n")
 	end
 
+	function Script.PropertyErrorText()
+		local util = UI and UI.Util
+		if not util then
+			return "No property errors."
+		end
+		return util.propertyErrorText()
+	end
+
 	function Script.ReportText()
 		return Script.CountText() .. "\n\nBuild errors: " .. tostring(#Script.BuildErrors) .. "\n" .. Script.BuildErrorText()
+			.. "\n\n" .. Script.PropertyErrorText()
 	end
 
 	function Script.RefreshDiagnostics()
@@ -4195,6 +4217,11 @@ function Script.LogDiagnostics(openConsole)
 		win:Log("Diagnostics " .. cat.Name .. ": " .. c.Cards .. " cards, " .. c.Rows .. " rows", "info")
 	end
 	win:Log("Diagnostics total: " .. totalCards .. " cards", "info")
+	local propertyErrors = (UI and UI.Util and UI.Util.PropertyErrors) or {}
+	for _, entry in ipairs(propertyErrors) do
+		win:Log("Property error: " .. tostring(entry.property) .. " on " .. tostring(entry.class)
+			.. " " .. tostring(entry.instance) .. " (" .. tostring(entry.reason) .. ")", "error")
+	end
 	if #Script.BuildErrors == 0 then
 		win:Log("Diagnostics errors: 0", "info")
 	else
@@ -4284,6 +4311,16 @@ function Script.RebuildCategory(name)
 				Color = Color3.fromRGB(238, 86, 86),
 			})
 			Script._diagErrors = errorLabel.Frame:FindFirstChild("Label")
+			local util = UI and UI.Util
+			local propertyCount = util and #util.PropertyErrors or 0
+			if propertyCount > 0 then
+				local propertyLabel = diagnosticsCard:Label({
+					Text = Script.PropertyErrorText(),
+					Height = 20 + 14 * propertyCount,
+					Color = Color3.fromRGB(238, 86, 86),
+				})
+				Script._diagProperties = propertyLabel.Frame:FindFirstChild("Label")
+			end
 			diagnosticsCard:Button({
 				Name = "Copy report",
 				Callback = function()

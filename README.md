@@ -246,13 +246,20 @@ The panel has a **Copy** button. It tries `setclipboard`, then
 says `Console copied (N lines)` or `Clipboard is not available in this
 executor`. If no clipboard exists, **Select** opens the same text in a box. Long
 press the text, then use the phone's own copy menu. The copied text starts with
-`FIAS HUB 1.4.1  UI 2.2` and keeps the last 200 lines.
+`FIAS HUB 1.4.2  UI 2.3` and keeps the last 200 lines.
 
 **Settings -> Diagnostics**, at the bottom of Settings, has **Copy report**,
 **Copy console**, **Console** and **Rebuild** buttons as a backup.
 
 A log line written before the console exists is queued and flushed when the
 console is made, so no line is lost.
+
+Every property is set inside `pcall`. A property the class does not have is
+skipped and kept in `Util.PropertyErrors`, with the class, the property, the
+instance path and the reason. The build prints each one as
+`Property error: TextWrapped on Frame FIASHub.Root (TextWrapped is not a valid
+member of Frame)` and lists it in the Diagnostics card. A bad property can no
+longer stop the build.
 
 ## Read this before you use the features
 

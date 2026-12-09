@@ -67,7 +67,7 @@
 ]]
 
 local ENV = (getgenv and getgenv()) or _G
-local VERSION = "2.2"
+local VERSION = "2.3"
 
 do -- Remove the previous run before it can fight with the new one.
 	local ok, old = pcall(function()
@@ -1743,17 +1743,71 @@ end
 
 local Util = {}
 
-function Util.new(class, props, parent)
-	local inst = Instance.new(class)
-	if props then
-		for key, value in pairs(props) do
-			if key ~= "Parent" then
-				pcall(function()
-					inst[key] = value
-				end)
+-- A bad property must never stop the build. It is skipped and reported.
+Util.PropertyErrors = {}
+Util.PropertyErrorLimit = 60
+Util._warned = {}
+
+function Util.recordPropertyError(inst, key, value, err)
+	local className = "Instance"
+	pcall(function()
+		className = tostring(inst.ClassName)
+	end)
+	local fullName = "?"
+	pcall(function()
+		fullName = tostring(inst:GetFullName())
+	end)
+	local reason = tostring(err)
+	reason = string.gsub(reason, '%s*"[^"]*"', "")
+	if #Util.PropertyErrors < Util.PropertyErrorLimit then
+		table.insert(Util.PropertyErrors, {
+			class = className,
+			property = tostring(key),
+			instance = fullName,
+			value = tostring(value),
+			reason = reason,
+		})
+	end
+	local tag = className .. "." .. tostring(key)
+	if not Util._warned[tag] then
+		Util._warned[tag] = true
+		warn("[FightSchoolUI] Property error: " .. tostring(key) .. " on " .. className
+			.. " " .. fullName .. " (" .. reason .. ") value=" .. tostring(value))
+	end
+end
+
+function Util.setProps(inst, props)
+	if type(props) ~= "table" then
+		return inst
+	end
+	for key, value in pairs(props) do
+		if key ~= "Parent" then
+			local ok, err = pcall(function()
+				inst[key] = value
+			end)
+			if not ok then
+				Util.recordPropertyError(inst, key, value, err)
 			end
 		end
 	end
+	return inst
+end
+
+function Util.propertyErrorText()
+	local lines = {}
+	for _, entry in ipairs(Util.PropertyErrors) do
+		table.insert(lines, "Property error: " .. entry.property .. " on " .. entry.class
+			.. " " .. entry.instance .. " (" .. entry.reason .. ")")
+	end
+	if #lines == 0 then
+		return "No property errors."
+	end
+	return table.concat(lines, "\n")
+end
+
+function Util.new(class, props, parent)
+	local inst = Instance.new(class)
+	Util.setProps(inst, props)
 	if parent then
 		inst.Parent = parent
 	end
@@ -2005,14 +2059,7 @@ function Util.titleLabel(parent, props)
 	label.TextXAlignment = Enum.TextXAlignment.Left
 	label.Font = Theme.Font
 	label.TextColor3 = Theme.Text
-	for key, value in pairs(props or {}) do
-		local ok, err = pcall(function()
-			label[key] = value
-		end)
-		if not ok then
-			warnErr("[titleLabel] " .. tostring(key), err)
-		end
-	end
+	Util.setProps(label, props)
 	label.Parent = parent
 	return label
 end
@@ -7674,6 +7721,8 @@ end
 local Hub = {}
 Hub.__index = Hub
 Hub.Version = VERSION
+Hub.Util = Util
+Hub.PropertyErrors = Util.PropertyErrors
 
 function Hub:CreateWindow(opts)
 	opts = opts or {}
