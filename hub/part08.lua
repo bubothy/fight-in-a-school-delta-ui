@@ -1,3 +1,34 @@
+		TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Center,
+		ClearTextOnFocus = false, Position = udim(36, 0), Size = UDim2.new(1, -80, 1, 0),
+	}, box)
+	local clear = button(box, UDim2.new(1, -42, 0, 2), udim(30, 30), C.card, 8)
+	iconWidget(clear, "close", 12, C.sub, udim(9, 9))
+	H.searchBox = input
+	input:GetPropertyChangedSignal("Text"):Connect(function()
+		applyFilter(input.Text)
+	end)
+	clear.Activated:Connect(function()
+		input.Text = ""
+		applyFilter("")
+	end)
+end
+
+local function buildBody(root)
+	H.body = new("ScrollingFrame", {
+		BackgroundColor3 = C.body, BackgroundTransparency = 0, BorderSizePixel = 0,
+		Position = udim(PAD, HEADER_H + SEARCH_H),
+		Size = UDim2.new(1, -PAD * 2, 1, -(HEADER_H + SEARCH_H + TABBAR_H)),
+		CanvasSize = udim(0, 0), ScrollingDirection = Enum.ScrollingDirection.Y,
+		ScrollBarThickness = 3, ScrollBarImageColor3 = C.sub, ClipsDescendants = true,
+	}, root)
+end
+
+local function buildTabBar(root, rootWidth)
+	local bar = new("Frame", {
+		BackgroundTransparency = 1, BorderSizePixel = 0,
+		Position = UDim2.new(0, 0, 1, -TABBAR_H), Size = UDim2.new(1, 0, 0, TABBAR_H),
+	}, root)
+	H.tabBar = bar
 	new("Frame", { BackgroundColor3 = C.white, BackgroundTransparency = 0.95, BorderSizePixel = 0, Size = UDim2.new(1, 0, 0, 1) }, bar)
 	local row = new("ScrollingFrame", {
 		BackgroundTransparency = 1, BorderSizePixel = 0,
@@ -31,8 +62,7 @@
 		local washBottom = new("Frame", { BackgroundColor3 = accent, BorderSizePixel = 0, Position = udim(0, 32), Size = UDim2.new(1, 0, 0, TAB_H - 32), Visible = false }, tabButton)
 		transparencyGradient(washBottom, 0.97, 1)
 		local accentBar = new("Frame", { BackgroundColor3 = accent, BorderSizePixel = 0, Size = UDim2.new(1, 0, 0, 2), Visible = false }, tabButton)
-		local iconHolder, iconPaint = drawIcon(tabButton, names[index], 22, C.sub)
-		iconHolder.Position = UDim2.new(0.5, -11, 0, 8)
+		local iconHolder, iconPaint = iconWidget(tabButton, names[index], 22, C.sub, UDim2.new(0.5, -11, 0, 8))
 		local text = label(tabButton, tab.name, UDim2.new(1, 0, 0, 14), udim(0, 36), C.sub, 11)
 		text.TextXAlignment = Enum.TextXAlignment.Center
 		tabButton.Activated:Connect(function()
@@ -65,7 +95,7 @@ end
 
 local function buildRestore(gui)
 	local restore = button(gui, udim(12, 160), udim(44, 44), H.accent, 22, 0.05)
-	drawIcon(restore, "logo", 18, C.white).Position = udim(13, 13)
+	iconWidget(restore, "logo", 18, C.white, udim(13, 13))
 	restore.Visible = false
 	local dragging, moved, lastX, lastY = false, 0, 0, 0
 	restore.InputBegan:Connect(function(input)
@@ -145,33 +175,3 @@ local function build(width)
 	applyMode(H.twoColumns)
 
 	local total = 0
-	for _, tab in ipairs(H.tabs) do
-		total = total + (tab.rows or 0)
-		if (tab.rows or 0) == 0 then
-			local warning = label(H.body, tab.name .. ": 0 rows", UDim2.new(1, -16, 0, 20), udim(8, 8), C.red, 20)
-			warning.TextXAlignment = Enum.TextXAlignment.Center
-		end
-	end
-
-	local bodySize = H.body.AbsoluteSize
-	local activeTab = H.tabs[H.active] or { canvas = { 0, 0 } }
-	local canvas = math.floor(activeTab.canvas[H.twoColumns and 2 or 1])
-	warn(string.format("MOBILE rows %d in %d tabs", total, #H.tabs))
-	warn(string.format("MOBILE body abs=%dx%d canvas=%d", math.floor(bodySize.X), math.floor(bodySize.Y), canvas))
-
-	local frames, lastClock = 0, os.clock()
-	track(RunService.RenderStepped:Connect(function()
-		frames = frames + 1
-		local now = os.clock()
-		if now - lastClock >= 0.5 then
-			H.fps = math.floor(frames / (now - lastClock) + 0.5)
-			frames, lastClock = 0, now
-			refreshStats()
-		end
-	end))
-	refreshStats()
-
-	local camera = Workspace.CurrentCamera
-	if camera then
-		track(camera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
-			local wantTwo = root.AbsoluteSize.X > TWO_COLUMN_MIN
