@@ -1,3 +1,45 @@
+	H.twoColumns = twoColumns
+	local mode = twoColumns and 2 or 1
+	for _, tab in ipairs(H.tabs) do
+		for index, card in ipairs(tab.cards) do
+			local rect = card.layout[mode][index]
+			card.frame.Position = rect.position
+			card.frame.Size = rect.size
+		end
+	end
+	selectTab(H.active)
+end
+
+-- Layout: all card maths in one function. Card height = 40 + rows*56 + 12.
+-- Cards are split evenly, so the two cards of a row have the same height.
+local function chunkRows(rows)
+	local count = #rows
+	local cards = math.max(1, math.ceil(count / 3))
+	local perCard = math.ceil(count / cards)
+	local chunks, current = {}, {}
+	for _, spec in ipairs(rows) do
+		current[#current + 1] = spec
+		if #current == perCard then
+			chunks[#chunks + 1] = current
+			current = {}
+		end
+	end
+	if #current > 0 then chunks[#chunks + 1] = current end
+	return chunks
+end
+
+local function layoutChunks(chunks)
+	local layouts, canvases = { {}, {} }, { 0, 0 }
+	for mode = 1, 2 do
+		local twoColumns = mode == 2
+		local columnY = { GAP, GAP }
+		for index, chunk in ipairs(chunks) do
+			local height = CARD_TOP + #chunk * ROW_H + CARD_PAD
+			local column = 1
+			if twoColumns and index % 2 == 0 then column = 2 end
+			local y = columnY[column]
+			local position, size
+			if twoColumns then
 				position = UDim2.new(column == 1 and 0 or 0.5, 0, 0, y)
 				size = UDim2.new(0.5, -(COLUMN_GAP / 2), 0, height)
 			else
@@ -83,7 +125,7 @@ end
 
 local function iconButton(parent, position, kind)
 	local b = button(parent, position, udim(36, 36), C.card, 10)
-	drawIcon(b, kind, 16, C.sub).Position = udim(10, 10)
+	iconWidget(b, kind, 16, C.sub, udim(10, 10))
 	return b
 end
 
@@ -93,7 +135,7 @@ local function buildHeader(root)
 	local line = new("Frame", { BackgroundColor3 = H.accent, BorderSizePixel = 0, Position = udim(0, HEADER_H - 2), Size = UDim2.new(1, 0, 0, 2) }, header)
 	local tile = new("Frame", { BackgroundColor3 = H.accent, BorderSizePixel = 0, Position = udim(8, 14), Size = udim(28, 28) }, header)
 	corner(tile, 8)
-	drawIcon(tile, "logo", 16, C.white).Position = udim(6, 6)
+	iconWidget(tile, "logo", 14, C.white, udim(7, 7))
 	local title = label(header, "FIGHT IN A SCHOOL", udim(122, 18), udim(42, 9), C.text, 13)
 	title.Font = Enum.Font.GothamBold
 	label(header, "Mobile Hub v" .. VERSION, udim(120, 14), udim(42, 27), C.sub, 11)
@@ -118,39 +160,8 @@ local function buildSearch(root)
 	local box = new("Frame", { BackgroundColor3 = C.body, BorderSizePixel = 0, Position = UDim2.new(0, PAD, 0, 4), Size = UDim2.new(1, -PAD * 2, 0, SEARCH_H - 8) }, row)
 	corner(box, 10)
 	outline(box, 0.92)
-	drawIcon(box, "search", 16, C.sub).Position = udim(12, 9)
+	iconWidget(box, "search", 16, C.sub, udim(12, 9))
 	local input = new("TextBox", {
 		BackgroundTransparency = 1, BorderSizePixel = 0, Text = "",
 		PlaceholderText = "Search options", PlaceholderColor3 = C.sub,
 		TextColor3 = C.text, TextSize = 13, Font = Enum.Font.GothamMedium,
-		TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Center,
-		ClearTextOnFocus = false, Position = udim(36, 0), Size = UDim2.new(1, -80, 1, 0),
-	}, box)
-	local clear = button(box, UDim2.new(1, -42, 0, 2), udim(30, 30), C.card, 8)
-	drawIcon(clear, "close", 12, C.sub).Position = udim(9, 9)
-	H.searchBox = input
-	input:GetPropertyChangedSignal("Text"):Connect(function()
-		applyFilter(input.Text)
-	end)
-	clear.Activated:Connect(function()
-		input.Text = ""
-		applyFilter("")
-	end)
-end
-
-local function buildBody(root)
-	H.body = new("ScrollingFrame", {
-		BackgroundColor3 = C.body, BackgroundTransparency = 0, BorderSizePixel = 0,
-		Position = udim(PAD, HEADER_H + SEARCH_H),
-		Size = UDim2.new(1, -PAD * 2, 1, -(HEADER_H + SEARCH_H + TABBAR_H)),
-		CanvasSize = udim(0, 0), ScrollingDirection = Enum.ScrollingDirection.Y,
-		ScrollBarThickness = 3, ScrollBarImageColor3 = C.sub, ClipsDescendants = true,
-	}, root)
-end
-
-local function buildTabBar(root, rootWidth)
-	local bar = new("Frame", {
-		BackgroundTransparency = 1, BorderSizePixel = 0,
-		Position = UDim2.new(0, 0, 1, -TABBAR_H), Size = UDim2.new(1, 0, 0, TABBAR_H),
-	}, root)
-	H.tabBar = bar
