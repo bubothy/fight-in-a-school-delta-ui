@@ -11,45 +11,48 @@ jobs:
       - name: Patch and assemble
         run: |
           python3 - <<'PY'
-          p = 'src/rp5.lua'
-          s = open(p).read()
-          old = '''\tlocal pad = d(10)
-          \tlocal wPing = R._fitPills()
-          \tlocal wFps, wClock, wKey = select(2, R._fitPills())
-          \twFps, wClock, wKey = wFps or 0, wClock or 0, wKey or 0'''
-          new = '\tlocal wPing, wFps, wClock, wKey = R._fitPills()'
-          assert s.count(old) == 1, 'pills'
-          s = s.replace(old, new)
-          old2 = '\t\tnavIcons[k].hl.Size = UDim2.fromOffset(isz, isz)\n\trnd(navIcons[k].hl, 999)\n'
-          new2 = '\t\tnavIcons[k].hl.Size = UDim2.fromOffset(isz, isz)\n'
-          assert s.count(old2) == 1, 'navcorner'
-          s = s.replace(old2, new2)
-          tail = '''R._layoutAt = function(w, h)
-          \treturn doLayout(w, h)
-          end'''
+          def patch(path, pairs):
+              s = open(path).read()
+              for a, b in pairs:
+                  assert s.count(a) == 1, (path, a[:40], s.count(a))
+                  s = s.replace(a, b)
+              open(path, 'w').write(s)
+
+          patch('src/rp3.lua', [('local LH, GUTW, TABF = 19, 46, 15', 'local d\nlocal LH, GUTW, TABF = 19, 46, 15')])
+
+          patch('src/rp5.lua', [
+              ('\tlocal pad = d(10)\n\tlocal wPing = R._fitPills()\n\tlocal wFps, wClock, wKey = select(2, R._fitPills())\n\twFps, wClock, wKey = wFps or 0, wClock or 0, wKey or 0',
+               '\tlocal wPing, wFps, wClock, wKey = R._fitPills()'),
+              ('\t\tnavIcons[k].hl.Size = UDim2.fromOffset(isz, isz)\n\trnd(navIcons[k].hl, 999)\n',
+               '\t\tnavIcons[k].hl.Size = UDim2.fromOffset(isz, isz)\n'),
+              ('local function d(n)\n\treturn math.floor(n * SC + 0.5)\nend',
+               'd = function(n)\n\treturn math.floor(n * SC + 0.5)\nend'),
+          ])
+
+          s = open('src/rp5.lua').read()
+          tail = 'R._layoutAt = function(w, h)\n\treturn doLayout(w, h)\nend'
           extra = tail + '''
-          R._placePills = function()
-          \tplacePills()
-          \tlocal function setr(name, x, y, w, h)
-          \t\tfor _, r in ipairs(R._rects) do
-          \t\t\tif r.name == name then
-          \t\t\t\tr.x, r.y, r.w, r.h = x, y, w, h
-          \t\t\tend
-          \t\tend
-          \tend
-          \tsetr("ping", pingPill.Position.X.Offset, pingPill.Position.Y.Offset, pingPill.Size.X.Offset, L.ph)
-          \tsetr("fps", fpsPill.Position.X.Offset, fpsPill.Position.Y.Offset, fpsPill.Size.X.Offset, L.ph)
-          \tsetr("clock", clockPill.Position.X.Offset, clockPill.Position.Y.Offset, clockPill.Size.X.Offset, L.ph)
-          \tsetr("key", keyPill.Position.X.Offset, keyPill.Position.Y.Offset, keyPill.Size.X.Offset, L.ph)
-          \treturn checkOverlaps("live", true)
-          end
-          R._check = function(tag)
-          \treturn checkOverlaps(tag or "live", false)
-          end'''
-          assert s.count(tail) == 1, 'tail'
-          s = s.replace(tail, extra)
-          open(p, 'w').write(s)
-          print('rp5 patched')
+R._placePills = function()
+	placePills()
+	local function setr(name, x, y, w, h)
+		for _, r in ipairs(R._rects) do
+			if r.name == name then
+				r.x, r.y, r.w, r.h = x, y, w, h
+			end
+		end
+	end
+	setr("ping", pingPill.Position.X.Offset, pingPill.Position.Y.Offset, pingPill.Size.X.Offset, L.ph)
+	setr("fps", fpsPill.Position.X.Offset, fpsPill.Position.Y.Offset, fpsPill.Size.X.Offset, L.ph)
+	setr("clock", clockPill.Position.X.Offset, clockPill.Position.Y.Offset, clockPill.Size.X.Offset, L.ph)
+	setr("key", keyPill.Position.X.Offset, keyPill.Position.Y.Offset, keyPill.Size.X.Offset, L.ph)
+	return checkOverlaps("live", true)
+end
+R._check = function(tag)
+	return checkOverlaps(tag or "live", false)
+end'''
+          assert s.count(tail) == 1
+          open('src/rp5.lua', 'w').write(s.replace(tail, extra))
+          print('sources patched')
           PY
           cat src/rp1.lua src/rp2.lua src/rp3.lua src/rp4.lua src/rp5.lua src/rp6.lua > DeltaReplica.lua
           wc -c DeltaReplica.lua
@@ -57,6 +60,6 @@ jobs:
         run: |
           git config user.name "bubothy"
           git config user.email "bourdroblox@gmail.com"
-          git add DeltaReplica.lua src/rp5.lua
-          git commit -m "feat: rebuild the replica with one rect table and overlap checks"
+          git add DeltaReplica.lua src/rp3.lua src/rp5.lua
+          git commit -m "fix: single rect layout, sized pills and buttons, overlap checks"
           git push
