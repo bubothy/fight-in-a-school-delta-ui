@@ -1,0 +1,33 @@
+name: push-paths
+on:
+  push:
+    paths:
+      - .github/workflows/push-paths.yml
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Fetch and check
+        run: |
+          set -euo pipefail
+          curl -fsSL -o FightSchoolUI.lua "https://tmpfiles.org/dl/1796796338.0aba3df58e6d23a4/w2A1RaRYFDWD/fightschoolui.lua"
+          curl -fsSL -o FightInASchool.lua "https://tmpfiles.org/dl/1796796339.9a97a66f1d9833bd/wWANRrRbFxjj/fightinaschool.lua"
+          curl -fsSL -o README.md "https://tmpfiles.org/dl/1796796339.76b3d6c610d04edf/w3AeRrR9FV9K/readme.md"
+          echo "46811e721e998999d664737d468c76c898e224af2178542388fd2ed211e28011  FightSchoolUI.lua" > sums.txt
+          echo "a2d2dfa88dbe5b0571f1de19cd831fee0bfe6fcf84a6db075a27b492637880a5  FightInASchool.lua" >> sums.txt
+          echo "5f8ef1ae485657eea832b89ffce5dac00342014065d2aca9e1c70bf7faddc785  README.md" >> sums.txt
+          sha256sum -c sums.txt
+      - name: Commit to main
+        run: |
+          git config user.name "bubothy"
+          git config user.email "bubothy@users.noreply.github.com"
+          git add FightSchoolUI.lua FightInASchool.lua README.md
+          git commit -m "Use the real Communicate remote paths" -m "Commands now try LocalPlayer.Communicate.Interface.RemoteEvent, then ReplicatedStorage.Communicate, then Character.Core.Communicate, and log the path that won. Auto Weave and Weave Glide send Weave, Player Throw sends Throw, Farm Pickup sends Pickup and Teleport To VC sends TeleportToVC. A Command Style setting picks name only or name plus character. The Remote Dump lists each path as found with its full name or missing. The keyword matcher is a last fallback only. Version 1.5.0." -m "🤖 Generated with Codebuff
+          Co-Authored-By: Codebuff <noreply@codebuff.com>"
+          git push origin HEAD:main
