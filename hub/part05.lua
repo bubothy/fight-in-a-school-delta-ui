@@ -1,3 +1,21 @@
+	{ name = "Player", rows = {
+		{ name = "Walk Speed", kind = "stepper", min = 16, max = 200, step = 2, default = 16, apply = setWalkSpeed },
+		{ name = "Jump Power", kind = "stepper", min = 50, max = 300, step = 5, default = 50, apply = setJumpPower },
+		{ name = "Infinite Jump", kind = "toggle", setter = setInfiniteJump },
+		{ name = "Fly (40 speed)", kind = "toggle", setter = setFly },
+		{ name = "Noclip", kind = "toggle", setter = setNoclip },
+		{ name = "Reset Character", kind = "action", actionText = "Reset", action = resetCharacter },
+	} },
+	{ name = "Visuals", rows = {
+		{ name = "Player ESP", kind = "toggle", setter = setEsp },
+		{ name = "Fullbright", kind = "toggle", setter = setFullbright },
+		{ name = "FPS + Ping (header)", kind = "toggle", setter = setStats, default = true },
+	} },
+	{ name = "Utility", rows = {
+		{ name = "Pickup", kind = "action", actionText = "Send", action = function() return sendCommand("Pickup") end },
+		{ name = "Teleport To VC", kind = "action", actionText = "Send", action = function() return sendCommand("TeleportToVC") end },
+		{ name = "Teleport target", kind = "dropdown", values = playerNames, onPick = function(index) H.flags.target = index end },
+		{ name = "Teleport to player", kind = "action", actionText = "Go", action = teleportToPlayer },
 		{ name = "Rejoin", kind = "action", actionText = "Go", action = rejoin },
 		{ name = "Server Hop", kind = "action", actionText = "Hop", action = serverHop },
 		{ name = "Copy Job ID", kind = "action", actionText = "Copy", action = copyJobId },
@@ -137,41 +155,3 @@ local function stepperVisual(entry, holder, spec)
 	local value = spec.default
 	local function change(direction)
 		local nextValue = value + spec.step * direction
-		if nextValue > spec.max then nextValue = spec.min end
-		if nextValue < spec.min then nextValue = spec.max end
-		value = nextValue
-		valueLabel.Text = tostring(math.floor(value + 0.5))
-		local ok, err = pcall(spec.apply, value)
-		if not ok then fail(spec.name, err) end
-	end
-	minus.Activated:Connect(function() change(-1) end)
-	plus.Activated:Connect(function() change(1) end)
-	entry.set = function() valueLabel.Text = tostring(math.floor(value + 0.5)) end
-	local ok, err = pcall(spec.apply, value)
-	if not ok then fail(spec.name, err) end
-end
-
-local function dropdownVisual(entry, holder, spec)
-	local values = spec.values()
-	local index = 1
-	local pick = button(holder, udim(0, 5), udim(130, 34), C.body, 10)
-	local text = label(pick, "", UDim2.new(1, -32, 1, 0), udim(10, 0), C.text, 12)
-	drawIcon(pick, "chevron", 10, C.sub).Position = udim(108, 12)
-	local function refresh()
-		values = spec.values()
-		index = clamp(index, 1, #values)
-		text.Text = tostring(values[index])
-	end
-	pick.Activated:Connect(function()
-		index = index % #values + 1
-		refresh()
-		if spec.onPick then
-			local ok, err = pcall(spec.onPick, index, values[index])
-			if not ok then fail(spec.name, err) end
-		end
-	end)
-	refresh()
-	entry.set = function() refresh() end
-end
-
-local function actionVisual(entry, holder, spec)
