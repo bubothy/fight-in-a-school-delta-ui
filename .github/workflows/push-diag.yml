@@ -1,0 +1,33 @@
+name: push-diag
+on:
+  push:
+    paths:
+      - .github/workflows/push-diag.yml
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Fetch and check
+        run: |
+          set -euo pipefail
+          curl -fsSL -o FightSchoolUI.lua "https://tmpfiles.org/dl/1796793773.bc5e3616a6653d85/wMAuRIiCLaea/fightschoolui.lua"
+          curl -fsSL -o FightInASchool.lua "https://tmpfiles.org/dl/1796793774.57130d18e2ec19b5/wuABRhi9L4Zg/fightinaschool.lua"
+          curl -fsSL -o README.md "https://tmpfiles.org/dl/1796793774.9098c07dcb8471a4/wzAsRniGLXnZ/readme.md"
+          echo "be29cb5fdf3e5983818530b415cd967169ad8017658869413aaae8d667a8a052  FightSchoolUI.lua" > sums.txt
+          echo "8bb0b8c3cce29036c90a730fb42a8714191f053881154c962ae0b6bfe3b1e84a  FightInASchool.lua" >> sums.txt
+          echo "2f650aad73376a07bdf866ab1aa8a1342e0befad0822fa6db06bb2f139b13eca  README.md" >> sums.txt
+          sha256sum -c sums.txt
+      - name: Commit to main
+        run: |
+          git config user.name "bubothy"
+          git config user.email "bubothy@users.noreply.github.com"
+          git add FightSchoolUI.lua FightInASchool.lua README.md
+          git commit -m "Trap build faults and add a Diagnostics card" -m "Every feature, card, toggle, button, label, option and dynamic block now builds inside pcall. Errors collect in Script.BuildErrors with the step name, show as a red toast, go to the console panel and to a new Diagnostics card in Settings with per-category card counts, Copy report and Rebuild. The main chunk is wrapped in xpcall too. The mock now fails on a nil property, a nil enum item or a non-enum Font. Version 1.3.0, UI 2.0." -m "🤖 Generated with Codebuff
+          Co-Authored-By: Codebuff <noreply@codebuff.com>"
+          git push origin HEAD:main
