@@ -1,292 +1,262 @@
---[[
-	DeltaReplica.lua  ·  Delta window replica (v2.748.1527)
-	One file. No assets. Icons drawn with thin Frames.
-	Design canvas: 1280 x 591, the size of the reference image.
-]]
-local ENV = (getgenv and getgenv()) or _G
-local NAME = "DeltaReplica"
-pcall(function()
-	local old = ENV.DeltaReplica
-	if type(old) == "table" and type(old.Destroy) == "function" then old:Destroy() end
-end)
+-- Delta replica window (v2.748.1527) for Roblox. Frames only, no images.
+
+local R = { Version = "2.748.1527", _tabs = {}, _logs = {}, _conns = {}, _rects = {} }
+local ENV = getgenv and getgenv() or _G
+if ENV.DeltaReplica then
+	pcall(function() ENV.DeltaReplica:Destroy() end)
+end
+ENV.DeltaReplica = R
+
 local Players = game:GetService("Players")
-local UIS = game:GetService("UserInputService")
 local RS = game:GetService("RunService")
+local UIS = game:GetService("UserInputService")
 local LP = Players.LocalPlayer
-local TOUCH = UIS.TouchEnabled == true
-local MONO = Enum.Font.Code
 local FONT = Enum.Font.Gotham
 local FB = Enum.Font.GothamBold
+local MONO = Enum.Font.Code
+local TOUCH = UIS.TouchEnabled and not UIS.KeyboardEnabled
 
-local function mk(c, p, par)
-	local i = Instance.new(c)
-	if p then
-		for k, v in pairs(p) do
-			if k ~= "Parent" then i[k] = v end
-		end
-	end
-	if par then i.Parent = par end
-	return i
-end
-local function rnd(i, r)
-	return mk("UICorner", { CornerRadius = UDim.new(0, r or 8) }, i)
-end
-local function edge(i, c, t, tr)
-	return mk("UIStroke", { Color = c, Thickness = t or 1, Transparency = tr or 0 }, i)
-end
 local function rgb(r, g, b)
 	return Color3.fromRGB(r, g, b)
 end
-local function touch(inp)
-	return inp.UserInputType == Enum.UserInputType.MouseButton1
-		or inp.UserInputType == Enum.UserInputType.Touch
-end
 
--- Colours read from the reference image (not from the old palette).
+-- Colours measured from the reference image (8x8 averages).
 local PAL = {
 	win = rgb(26, 32, 38),
-	pill = rgb(20, 26, 32),
-	small = rgb(255, 255, 255),
-	btn = rgb(255, 255, 255),
+	bar = rgb(20, 26, 32),
+	nav = rgb(44, 51, 57),
+	btn = rgb(56, 66, 79),
 	btnDark = rgb(25, 27, 31),
 	blue = rgb(0, 113, 244),
 	text = rgb(231, 233, 237),
 	dim = rgb(150, 155, 163),
-	code = rgb(230, 232, 236),
+	code = rgb(238, 240, 244),
 	num = rgb(112, 117, 124),
 	white = rgb(255, 255, 255),
 }
-local A = { win = 0.12, pill = 0.1, small = 0.9, btn = 0.08, btnDark = 0.06 }
+-- A = BackgroundTransparency, so 0.12 means alpha 0.88.
+local A = { win = 0.12, bar = 0.10, nav = 0.12, btn = 0.16, btnDark = 0.06, small = 0.90 }
 
-local R = { Version = "2.748.1527", _tabs = {}, _logs = {}, _panel = nil, _collapsed = false }
-ENV.DeltaReplica = R
+local gui = Instance.new("ScreenGui")
+gui.Name = "DeltaReplica"
+gui.IgnoreGuiInset = true
+gui.ResetOnSpawn = false
+gui.DisplayOrder = 120
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+pcall(function() gui.Parent = game:GetService("CoreGui") end)
+if not gui.Parent then gui.Parent = LP:WaitForChild("PlayerGui") end
 
-local function bar(p, x, y, w, h, rot, c, round)
-	local f = mk("Frame", {
-		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(x, y),
-		Size = UDim2.fromScale(w, h), Rotation = rot or 0,
-		BackgroundColor3 = c, BorderSizePixel = 0,
-	}, p)
-	if round ~= false then rnd(f, 1) end
-	return f
-end
-local function ring(p, x, y, w, h, c, t, r)
-	local f = mk("Frame", {
-		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(x, y),
-		Size = UDim2.fromScale(w, h), BackgroundTransparency = 1,
-	}, p)
-	rnd(f, r or 999)
-	edge(f, c, t or 1.6)
-	return f
-end
-
-local DRAW = {
-	x = function(h, c)
-		bar(h, 0.5, 0.5, 0.82, 0.1, 45, c)
-		bar(h, 0.5, 0.5, 0.82, 0.1, -45, c)
-	end,
-	plus = function(h, c)
-		bar(h, 0.5, 0.5, 0.66, 0.1, 0, c)
-		bar(h, 0.5, 0.5, 0.1, 0.66, 0, c)
-	end,
-	home = function(h, c)
-		bar(h, 0.5, 0.3, 0.48, 0.1, 40, c)
-		bar(h, 0.5, 0.3, 0.48, 0.1, -40, c)
-		ring(h, 0.5, 0.64, 0.5, 0.4, c, 1.7, 2)
-	end,
-	terminal = function(h, c)
-		ring(h, 0.5, 0.52, 0.94, 0.78, c, 1.6, 3)
-		bar(h, 0.33, 0.42, 0.24, 0.1, 40, c)
-		bar(h, 0.33, 0.6, 0.24, 0.1, -40, c)
-		bar(h, 0.62, 0.66, 0.26, 0.1, 0, c)
-	end,
-	gamepad = function(h, c)
-		ring(h, 0.5, 0.56, 0.96, 0.56, c, 1.6, 6)
-		ring(h, 0.3, 0.24, 0.26, 0.26, c, 1.6, 4)
-		ring(h, 0.7, 0.24, 0.26, 0.26, c, 1.6, 4)
-		bar(h, 0.34, 0.56, 0.1, 0.26, 0, c)
-		bar(h, 0.34, 0.56, 0.26, 0.1, 0, c)
-		bar(h, 0.68, 0.48, 0.09, 0.09, 0, c)
-		bar(h, 0.76, 0.64, 0.09, 0.09, 0, c)
-	end,
-	cloud = function(h, c)
-		ring(h, 0.4, 0.58, 0.42, 0.42, c, 1.6, 999)
-		ring(h, 0.62, 0.52, 0.34, 0.34, c, 1.6, 999)
-		ring(h, 0.5, 0.44, 0.3, 0.3, c, 1.6, 999)
-		bar(h, 0.5, 0.74, 0.66, 0.06, 0, c)
-	end,
-	gear = function(h, c)
-		ring(h, 0.5, 0.5, 0.52, 0.52, c, 1.6, 999)
-		for i = 0, 7 do
-			local a = i * math.pi / 4
-			bar(h, 0.5 + math.cos(a) * 0.34, 0.5 + math.sin(a) * 0.34, 0.13, 0.16, -math.deg(a), c)
-		end
-		ring(h, 0.5, 0.5, 0.2, 0.2, c, 1.6, 999)
-	end,
-	wifi = function(h, c)
-		bar(h, 0.5, 0.78, 0.1, 0.1, 0, c)
-		for k = 1, 2 do
-			local spread = 0.22 + k * 0.12
-			local y = 0.6 - k * 0.14
-			bar(h, 0.5 - spread * 0.5, y, 0.3, 0.09, 34, c)
-			bar(h, 0.5 + spread * 0.5, y, 0.3, 0.09, -34, c)
-		end
-	end,
-	bolt = function(h, c)
-		bar(h, 0.58, 0.3, 0.15, 0.38, 26, c)
-		bar(h, 0.42, 0.68, 0.15, 0.38, 26, c)
-	end,
-	clock = function(h, c)
-		ring(h, 0.5, 0.5, 0.74, 0.74, c, 1.6, 999)
-		bar(h, 0.5, 0.4, 0.07, 0.24, 0, c)
-		bar(h, 0.6, 0.54, 0.07, 0.18, 70, c)
-	end,
-	key = function(h, c)
-		ring(h, 0.3, 0.36, 0.3, 0.3, c, 1.6, 999)
-		bar(h, 0.6, 0.62, 0.38, 0.08, 45, c)
-		bar(h, 0.78, 0.46, 0.08, 0.16, 45, c)
-	end,
-	file = function(h, c)
-		ring(h, 0.5, 0.52, 0.6, 0.76, c, 1.6, 2)
-		bar(h, 0.66, 0.24, 0.26, 0.09, 45, c)
-		bar(h, 0.5, 0.44, 0.26, 0.08, 0, c)
-		bar(h, 0.5, 0.6, 0.26, 0.08, 0, c)
-	end,
-	docplus = function(h, c)
-		ring(h, 0.46, 0.5, 0.54, 0.72, c, 1.6, 2)
-		bar(h, 0.62, 0.24, 0.22, 0.09, 45, c)
-		bar(h, 0.46, 0.42, 0.22, 0.08, 0, c)
-		bar(h, 0.46, 0.58, 0.22, 0.08, 0, c)
-		bar(h, 0.84, 0.8, 0.18, 0.08, 0, c)
-		bar(h, 0.84, 0.8, 0.08, 0.18, 0, c)
-	end,
-	chevron = function(h, c)
-		bar(h, 0.4, 0.34, 0.46, 0.1, 42, c)
-		bar(h, 0.4, 0.66, 0.46, 0.1, -42, c)
-	end,
-	play = function(h, c)
-		bar(h, 0.36, 0.32, 0.48, 0.11, 52, c)
-		bar(h, 0.36, 0.68, 0.48, 0.11, -52, c)
-		bar(h, 0.62, 0.5, 0.1, 0.5, 0, c)
-	end,
-	clip = function(h, c)
-		ring(h, 0.5, 0.56, 0.56, 0.66, c, 1.6, 2)
-		local t = mk("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.27), Size = UDim2.fromScale(0.3, 0.14), BackgroundColor3 = c, BorderSizePixel = 0 }, h)
-		rnd(t, 2)
-	end,
-	delta = function(h, c)
-		bar(h, 0.5, 0.5, 0.5, 0.12, 62, c)
-		bar(h, 0.42, 0.5, 0.5, 0.12, -62, c)
-		bar(h, 0.5, 0.68, 0.44, 0.1, 0, c)
-	end,
-}
-
-local function glyph(p, name, size, c)
-	local holder = mk("Frame", {
-		Name = "Icon", BackgroundTransparency = 1,
-		Size = UDim2.fromOffset(size, size),
-		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
-	}, p)
-	holder:SetAttribute("Glyph", name)
-	local f = DRAW[name]
-	if f then pcall(f, holder, c) else bar(holder, 0.5, 0.5, 0.5, 0.5, 0, c) end
-	return holder
-end
-
-local function iconBtn(par, size, name, iconName, onClick)
-	local b = mk("Frame", { Name = name, BackgroundTransparency = 1, Size = UDim2.fromOffset(size, size) }, par)
-	rnd(b, size / 2)
-	local hl = mk("Frame", { Name = "Active", BackgroundColor3 = PAL.blue, BackgroundTransparency = 1, Size = UDim2.fromOffset(size, size), BorderSizePixel = 0 }, b)
-	rnd(hl, size / 2)
-	glyph(b, iconName, math.floor(size * 0.48), PAL.dim)
-	b.InputBegan:Connect(function(inp)
-		if touch(inp) then pcall(onClick) end
-	end)
-	return { frame = b, hl = hl }
-end
-
-local function pill(par, w, h, kind)
-	local f = mk("Frame", {
-		BackgroundColor3 = (kind == "small") and PAL.small or PAL.pill,
-		BackgroundTransparency = (kind == "small") and A.small or A.pill,
-		Size = UDim2.fromOffset(w, h), BorderSizePixel = 0,
-	}, par)
-	rnd(f, h / 2)
-	return f
-end
-
-local parent = nil
-pcall(function()
-	if type(gethui) == "function" then parent = gethui() end
-end)
-if not parent then
-	pcall(function() parent = game:GetService("CoreGui") end)
-end
-if not parent and LP then
-	pcall(function() parent = LP:WaitForChild("PlayerGui", 5) end)
-end
-local gui = mk("ScreenGui", { Name = NAME, ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 1000000, ZIndexBehavior = Enum.ZIndexBehavior.Sibling })
-pcall(function() gui.Parent = parent end)
-R._gui = gui
-
-local blur = nil
+local blur
 pcall(function()
 	blur = Instance.new("BlurEffect")
 	blur.Size = 16
 	blur.Parent = game:GetService("Lighting")
 end)
 
-local stage = mk("Frame", { Name = "Stage", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1) }, gui)
-local dim = mk("Frame", { Name = "Backdrop", BackgroundColor3 = rgb(0, 0, 0), BackgroundTransparency = 0.28, Size = UDim2.fromScale(1, 1), BorderSizePixel = 0, ZIndex = 1 }, stage)
-pcall(function()
-	local g = mk("UIGradient", {}, dim)
-	g.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.1), NumberSequenceKeypoint.new(0.5, 0.48), NumberSequenceKeypoint.new(1, 0.1),
-	})
-end)
+local function mk(cls, props, par)
+	local o = Instance.new(cls)
+	for k, v in pairs(props or {}) do
+		o[k] = v
+	end
+	if par then o.Parent = par end
+	return o
+end
+local function rnd(o, r)
+	mk("UICorner", { CornerRadius = UDim.new(0, r or 999) }, o)
+	return o
+end
+local function edge(o, c, t)
+	mk("UIStroke", { Color = c, Thickness = t or 1.6, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, o)
+	return o
+end
 
+-- Icon parts live in a unit square, so one glyph fits any size.
+local function part(h, x, y, w, hh, rot, c, r)
+	local f = mk("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(x, y),
+		Size = UDim2.fromScale(w, hh), Rotation = rot or 0,
+		BackgroundColor3 = c, BorderSizePixel = 0,
+	}, h)
+	rnd(f, r or 999)
+	return f
+end
+local function ring(h, x, y, w, hh, c, t, r)
+	local f = mk("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(x, y),
+		Size = UDim2.fromScale(w, hh), BackgroundTransparency = 1,
+	}, h)
+	rnd(f, r or 999)
+	edge(f, c, t or 1.6)
+	return f
+end
+
+local GLYPH = {}
+GLYPH.x = function(h, c)
+	part(h, 0.5, 0.5, 0.68, 0.10, 45, c)
+	part(h, 0.5, 0.5, 0.68, 0.10, -45, c)
+end
+GLYPH.home = function(h, c)
+	part(h, 0.5, 0.30, 0.54, 0.10, 42, c)
+	part(h, 0.5, 0.30, 0.54, 0.10, -42, c)
+	ring(h, 0.5, 0.62, 0.46, 0.40, c, 1.6, 3)
+end
+GLYPH.terminal = function(h, c)
+	ring(h, 0.5, 0.5, 0.88, 0.74, c, 1.6, 4)
+	part(h, 0.34, 0.44, 0.24, 0.09, 45, c)
+	part(h, 0.34, 0.58, 0.24, 0.09, -45, c)
+	part(h, 0.64, 0.66, 0.22, 0.09, 0, c)
+end
+GLYPH.gamepad = function(h, c)
+	ring(h, 0.5, 0.44, 0.90, 0.52, c, 1.6, 8)
+	part(h, 0.24, 0.76, 0.18, 0.26, 0, c, 6)
+	part(h, 0.76, 0.76, 0.18, 0.26, 0, c, 6)
+end
+GLYPH.cloud = function(h, c)
+	ring(h, 0.5, 0.60, 0.66, 0.34, c, 1.5, 999)
+	ring(h, 0.36, 0.44, 0.30, 0.30, c, 1.5, 999)
+	ring(h, 0.60, 0.40, 0.34, 0.34, c, 1.5, 999)
+end
+GLYPH.gear = function(h, c)
+	ring(h, 0.5, 0.5, 0.48, 0.48, c, 1.6, 999)
+	for i = 0, 7 do
+		local a = math.rad(i * 45)
+		part(h, 0.5 + math.cos(a) * 0.33, 0.5 + math.sin(a) * 0.33, 0.20, 0.09, i * 45, c)
+	end
+end
+GLYPH.file = function(h, c)
+	ring(h, 0.5, 0.5, 0.62, 0.82, c, 1.5, 3)
+	part(h, 0.66, 0.27, 0.20, 0.07, 45, c)
+end
+GLYPH.docplus = function(h, c)
+	ring(h, 0.46, 0.48, 0.54, 0.76, c, 1.5, 3)
+	part(h, 0.60, 0.26, 0.18, 0.06, 45, c)
+	part(h, 0.70, 0.72, 0.26, 0.08, 0, c)
+	part(h, 0.70, 0.72, 0.08, 0.26, 0, c)
+end
+GLYPH.clipboard = function(h, c)
+	ring(h, 0.5, 0.56, 0.60, 0.72, c, 1.5, 3)
+	part(h, 0.5, 0.21, 0.34, 0.13, 0, c, 3)
+end
+GLYPH.wifi = function(h, c)
+	part(h, 0.5, 0.32, 0.70, 0.09, 0, c)
+	part(h, 0.5, 0.50, 0.46, 0.09, 0, c)
+	part(h, 0.5, 0.66, 0.22, 0.09, 0, c)
+	part(h, 0.5, 0.82, 0.10, 0.10, 0, c)
+end
+GLYPH.bolt = function(h, c)
+	part(h, 0.42, 0.36, 0.44, 0.11, 38, c)
+	part(h, 0.58, 0.64, 0.44, 0.11, 38, c)
+end
+GLYPH.chevron = function(h, c)
+	part(h, 0.45, 0.39, 0.30, 0.10, 40, c)
+	part(h, 0.45, 0.61, 0.30, 0.10, -40, c)
+end
+GLYPH.play = function(h, c)
+	part(h, 0.33, 0.50, 0.10, 0.40, 0, c)
+	part(h, 0.50, 0.33, 0.36, 0.10, -30, c)
+	part(h, 0.50, 0.67, 0.36, 0.10, 30, c)
+end
+GLYPH.clock = function(h, c)
+	ring(h, 0.5, 0.5, 0.86, 0.86, c, 1.6, 999)
+	part(h, 0.5, 0.41, 0.06, 0.22, 0, c)
+	part(h, 0.58, 0.55, 0.18, 0.06, 0, c)
+end
+GLYPH.key = function(h, c)
+	ring(h, 0.34, 0.42, 0.36, 0.36, c, 1.6, 999)
+	part(h, 0.62, 0.60, 0.40, 0.09, -38, c)
+	part(h, 0.74, 0.74, 0.09, 0.16, -38, c)
+end
+GLYPH.delta = function(h, c)
+	part(h, 0.5, 0.28, 0.66, 0.10, 30, c)
+	part(h, 0.5, 0.28, 0.66, 0.10, -30, c)
+	part(h, 0.5, 0.72, 0.58, 0.10, 0, c)
+end
+
+local function glyph(par, name, size, color)
+	local h = mk("Frame", {
+		Name = "Glyph", BackgroundTransparency = 1, Size = UDim2.fromOffset(size, size),
+		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+	}, par)
+	local fn = GLYPH[name]
+	if fn then fn(h, color or PAL.text) end
+	return h
+end
+
+local function tw(text, size, bold)
+	local ok, v = pcall(function()
+		local svc = game:GetService("TextService")
+		return svc:GetTextSize(tostring(text), size, bold and FB or FONT, Vector2.new(4000, 200))
+	end)
+	if ok and v then return math.ceil(v.X) end
+	return math.ceil(#tostring(text) * size * 0.56)
+end
+
+local function pill(par, h, kind, name)
+	local f = mk("Frame", {
+		Name = name or "Pill",
+		BackgroundColor3 = (kind == "small") and PAL.white or ((kind == "nav") and PAL.nav or PAL.bar),
+		BackgroundTransparency = (kind == "small") and A.small or ((kind == "nav") and A.nav or A.bar),
+		Size = UDim2.fromOffset(h * 2, h), BorderSizePixel = 0,
+	}, par)
+	return rnd(f, h / 2)
+end
+
+pcall(function() game:GetService("CoreGui") end)
+
+local stage = mk("Frame", { Name = "Stage", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1) }, gui)
+local dim = mk("Frame", {
+	Name = "Backdrop", BackgroundColor3 = rgb(0, 0, 0), BackgroundTransparency = 0.28,
+	Size = UDim2.fromScale(1, 1), BorderSizePixel = 0, ZIndex = 1,
+}, stage)
+
+-- Top bar: X pill, Home circle, one long pill with four icons.
 local top = mk("Frame", { Name = "TopRow", BackgroundTransparency = 1, ZIndex = 8 }, stage)
-local closePill = pill(top, 60, 60)
-closePill.Name = "ClosePill"
+local closePill = pill(top, 60, "bar", "ClosePill")
 local closeBtn = mk("Frame", { Name = "CloseUi", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1) }, closePill)
 glyph(closeBtn, "x", 20, PAL.text)
 local homeBtn = mk("Frame", { Name = "HomeBtn", BackgroundColor3 = PAL.blue, BorderSizePixel = 0 }, top)
-local homeIcon = glyph(homeBtn, "home", 26, PAL.white)
-local navPill = pill(top, 284, 60)
-navPill.Name = "NavPill"
-navPill.BackgroundColor3 = rgb(44, 51, 57)
-navPill.BackgroundTransparency = 0.12
+rnd(homeBtn, 999)
+local homeIcon = glyph(homeBtn, "home", 24, PAL.white)
+local navPill = pill(top, 60, "nav", "NavPill")
+local navKeys = { "console", "gamepad", "cloud", "gear" }
+local navGlyphs = { "terminal", "gamepad", "cloud", "gear" }
 local navIcons = {}
-local navNames = { "terminal", "gamepad", "cloud", "gear" }
-local navPanels = { "console", "gamepad", "cloud", "gear" }
 for i = 1, 4 do
-	navIcons[navPanels[i]] = iconBtn(navPill, 44, "Nav_" .. navPanels[i], navNames[i], function()
-		pcall(function() R._showPanel(navPanels[i]) end)
+	local b = mk("Frame", { Name = "Nav_" .. navKeys[i], BackgroundTransparency = 1 }, navPill)
+	local hl = mk("Frame", { Name = "Active", BackgroundColor3 = PAL.blue, BackgroundTransparency = 1, BorderSizePixel = 0 }, b)
+	rnd(hl, 999)
+	glyph(b, navGlyphs[i], 20, PAL.text)
+	local key = navKeys[i]
+	b.InputBegan:Connect(function(inp)
+		if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+			pcall(function() R._showPanel(key) end)
+		end
 	end)
+	navIcons[key] = { frame = b, hl = hl }
 end
 
 local function statusPill(par, iconName, text, name)
-	local p = pill(par, 100, 26, "small")
-	p.Name = name
-	local ic = mk("Frame", { BackgroundTransparency = 1, Size = UDim2.fromOffset(24, 26) }, p)
-	glyph(ic, iconName, 14, PAL.dim)
+	local p = pill(par, 26, "small", name)
+	local ic = mk("Frame", { Name = "Icon", BackgroundTransparency = 1, Size = UDim2.fromOffset(16, 16) }, p)
+	glyph(ic, iconName, 13, PAL.text)
 	local l = mk("TextLabel", {
-		BackgroundTransparency = 1, Size = UDim2.new(1, -30, 1, 0), Position = UDim2.fromOffset(26, 0),
-		Font = FONT, Text = text, TextColor3 = PAL.text, TextSize = 12,
-		TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
+		Name = "Label", BackgroundTransparency = 1, Font = FONT, Text = text, TextColor3 = PAL.text,
+		TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
 	}, p)
 	return p, l
 end
 
 local leftPills = mk("Frame", { Name = "LeftPills", BackgroundTransparency = 1, ZIndex = 8 }, stage)
-local pingPill, pingLabel = statusPill(leftPills, "wifi", "-- ms", "PingPill")
-local fpsPill, fpsLabel = statusPill(leftPills, "bolt", "-- FPS", "FpsPill")
+local pingPill, pingLabel = statusPill(leftPills, "wifi", "0 ms", "PingPill")
+local fpsPill, fpsLabel = statusPill(leftPills, "bolt", "0 FPS", "FpsPill")
 local rightPills = mk("Frame", { Name = "RightPills", BackgroundTransparency = 1, ZIndex = 8 }, stage)
-local clockPill, clockLabel = statusPill(rightPills, "clock", "--:-- --", "ClockPill")
+local clockPill, clockLabel = statusPill(rightPills, "clock", "10:59 PM", "ClockPill")
 local keyPill, keyLabel = statusPill(rightPills, "key", "Keyless", "Keyless")
-keyLabel.TextColor3 = PAL.text
 
-local win = mk("Frame", { Name = "Window", BackgroundColor3 = PAL.win, BackgroundTransparency = A.win, BorderSizePixel = 0, ZIndex = 4 }, stage)
+local win = mk("Frame", {
+	Name = "Window", BackgroundColor3 = PAL.win, BackgroundTransparency = A.win,
+	BorderSizePixel = 0, ZIndex = 4,
+}, stage)
 rnd(win, 18)
 R._win = win
 
@@ -297,21 +267,22 @@ local strip = mk("ScrollingFrame", {
 }, win)
 mk("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 6) }, strip)
 
-local addTab = mk("Frame", { Name = "AddTab", BackgroundColor3 = PAL.pill, BackgroundTransparency = A.pill, BorderSizePixel = 0, ZIndex = 7 }, win)
-rnd(addTab, 15)
+local addTab = mk("Frame", {
+	Name = "AddTab", BackgroundColor3 = PAL.bar, BackgroundTransparency = A.bar, BorderSizePixel = 0, ZIndex = 7,
+}, win)
+rnd(addTab, 14)
 glyph(addTab, "docplus", 20, PAL.text)
 
-local codeY, codeH, GUT = 84, 0, 46
 local code = mk("ScrollingFrame", {
-	Name = "Code", BackgroundTransparency = 1, BorderSizePixel = 0,
-	ScrollBarThickness = 3, ScrollBarImageColor3 = PAL.num, CanvasSize = UDim2.new(0, 0, 0, 0),
+	Name = "Code", BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3,
+	ScrollBarImageColor3 = PAL.num, CanvasSize = UDim2.new(0, 0, 0, 0),
 	AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollingDirection = Enum.ScrollingDirection.Y,
 	ClipsDescendants = true, ZIndex = 5,
 }, win)
 local body = mk("Frame", { Name = "Body", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y }, code)
 local gutter = mk("TextLabel", {
-	Name = "Gutter", BackgroundTransparency = 1, AutomaticSize = Enum.AutomaticSize.Y,
-	Font = MONO, Text = "1", TextColor3 = PAL.num, TextSize = 15,
+	Name = "Gutter", BackgroundTransparency = 1, AutomaticSize = Enum.AutomaticSize.X, Font = MONO,
+	Text = "1", TextColor3 = PAL.num, TextSize = 15,
 	TextXAlignment = Enum.TextXAlignment.Right, TextYAlignment = Enum.TextYAlignment.Top,
 }, body)
 local box = mk("TextBox", {
@@ -322,39 +293,56 @@ local box = mk("TextBox", {
 }, body)
 
 local status = mk("TextLabel", {
-	Name = "Status", BackgroundTransparency = 1, Font = FONT, Text = "Ready.",
-	TextColor3 = PAL.dim, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left,
-	TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 6,
+	Name = "Status", BackgroundTransparency = 1, Font = FONT, Text = "Ready.", TextColor3 = PAL.dim,
+	TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 6,
 }, win)
 
-local function bottomBtn(par, name, label, iconName, bg, onClick)
-	local b = mk("Frame", { Name = name, BackgroundColor3 = bg, BackgroundTransparency = A.btn, BorderSizePixel = 0 }, par)
+local function bottomBtn(par, name, label, iconName, dark, onClick)
+	local b = mk("Frame", {
+		Name = name, BorderSizePixel = 0, ZIndex = 6,
+		BackgroundColor3 = dark and PAL.btnDark or PAL.btn,
+		BackgroundTransparency = dark and A.btnDark or A.btn,
+	}, par)
 	rnd(b, 12)
-	local ic = mk("Frame", { BackgroundTransparency = 1, Size = UDim2.fromOffset(26, 26) }, b)
-	glyph(ic, iconName, 17, PAL.text)
+	local ic = mk("Frame", { Name = "Icon", BackgroundTransparency = 1 }, b)
+	glyph(ic, iconName, 18, PAL.text)
 	local l = mk("TextLabel", {
-		BackgroundTransparency = 1, Font = FONT, Text = label, TextColor3 = PAL.text, TextSize = 15,
-		TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
+		Name = "Label", BackgroundTransparency = 1, Font = FONT, Text = label, TextColor3 = PAL.text,
+		TextSize = 14, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
 	}, b)
 	b.InputBegan:Connect(function(inp)
-		if touch(inp) then pcall(onClick) end
+		if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+			pcall(onClick)
+		end
 	end)
 	return b, ic, l
 end
 
 local bottom = mk("Frame", { Name = "Bottom", BackgroundTransparency = 1, ZIndex = 6 }, win)
-local execBtn = bottomBtn(bottom, "Btn_Execute", "Execute", "play", PAL.btn, function() R._run(box.Text, "Execute") end)
-local clearBtn = bottomBtn(bottom, "Btn_Clear", "Clear", "x", PAL.btn, function() R._clear() end)
-local pasteBtn = bottomBtn(bottom, "Btn_Paste", "Paste", "clip", PAL.btn, function() R._paste() end)
-local clipBtn = bottomBtn(bottom, "Btn_Execute clipboard", "Execute clipboard", "docplus", PAL.btnDark, function() R._runClip() end)
+local execBtn, execIc, execLbl = bottomBtn(bottom, "Btn_Execute", "Execute", "play", false, function() R._run(box.Text, "Execute") end)
+local clearBtn, clearIc, clearLbl = bottomBtn(bottom, "Btn_Clear", "Clear", "x", false, function() R._clear() end)
+local pasteBtn, pasteIc, pasteLbl = bottomBtn(bottom, "Btn_Paste", "Paste", "clipboard", false, function() R._paste() end)
+local clipBtn, clipIc, clipLbl = bottomBtn(bottom, "Btn_Execute clipboard", "Execute clipboard", "clipboard", true, function() R._runClip() end)
 
-local rail = mk("Frame", { Name = "Rail", BackgroundColor3 = PAL.pill, BackgroundTransparency = A.pill, BorderSizePixel = 0, ZIndex = 7 }, stage)
+local rail = mk("Frame", {
+	Name = "Rail", BackgroundColor3 = PAL.bar, BackgroundTransparency = A.bar, BorderSizePixel = 0, ZIndex = 7,
+}, stage)
 rnd(rail, 18)
-local railAdd = iconBtn(rail, 44, "RailAdd", "docplus", function() R._addTab() end)
-local railChev = iconBtn(rail, 44, "RailChevron", "chevron", function() R._collapse(true) end)
+local function railBtn(name, iconName, onClick)
+	local b = mk("Frame", { Name = name, BackgroundTransparency = 1 }, rail)
+	glyph(b, iconName, 20, PAL.text)
+	b.InputBegan:Connect(function(inp)
+		if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+			pcall(onClick)
+		end
+	end)
+	return b
+end
+local railAdd = railBtn("RailAdd", "docplus", function() R._addTab() end)
+local railChev = railBtn("RailChevron", "chevron", function() R._collapse(true) end)
 
 local fab = mk("Frame", { Name = "Fab", BackgroundColor3 = PAL.blue, BorderSizePixel = 0, Visible = false, ZIndex = 9 }, stage)
-local fabScale = mk("UIScale", { Scale = 1 }, fab)
+rnd(fab, 999)
 glyph(fab, "delta", 24, PAL.white)
 
 local panel = mk("ScrollingFrame", {
@@ -364,20 +352,10 @@ local panel = mk("ScrollingFrame", {
 }, win)
 mk("UIListLayout", { Padding = UDim.new(0, 8) }, panel)
 
-pcall(function()
-	rnd(homeBtn, 999)
-	rnd(fab, 999)
-end)
-
+local d
+local LH, GUTW, TABF = 19, 46, 15
 local AC = PAL.blue
-local DW, DH = 1280, 591
-local SC, OFFX, OFFY = 1, 0, 0
-local TABH, TABW = 54, 187
-local LH = 19
-local GUTW = 46
-local function d(n)
-	return math.floor(n * SC + 0.5)
-end
+local BAD = rgb(240, 82, 82)
 
 local numCache = {}
 local function nums(n)
@@ -392,59 +370,78 @@ local function nums(n)
 end
 local function countLines(t)
 	local n = 1
-	for _ in t:gmatch("\n") do n = n + 1 end
+	for _ in tostring(t):gmatch("\n") do n = n + 1 end
 	return n
 end
 local function refresh()
-	local n = math.max(1, math.min(countLines(box.Text or ""), 2000))
+	local n = math.max(1, math.min(countLines(box.Text or ""), 3000))
 	gutter.Text = nums(n)
-	box.Size = UDim2.new(1, -(GUTW + 12), 0, n * LH + 8)
+	gutter.TextSize = TABF
+	box.TextSize = TABF
+	box.Size = UDim2.new(1, 0, 0, n * LH + 10)
+end
+
+local function st(msg, bad)
+	status.Text = tostring(msg)
+	status.TextColor3 = bad and BAD or PAL.dim
 end
 
 R._tabs = { { name = "New tab", text = "" } }
 R._active = 1
-R._conns = {}
+R._scale = 1
+
 local function save()
 	local t = R._tabs[R._active]
 	if t then t.text = box.Text end
 end
-local function st(msg, bad)
-	status.Text = tostring(msg)
-	status.TextColor3 = bad and rgb(240, 82, 82) or PAL.dim
-end
+
 local function rebuild()
 	for _, c in ipairs(strip:GetChildren()) do
 		if c:IsA("Frame") then c:Destroy() end
 	end
+	local padL, icon, padM, padR, xw = d(12), d(18), d(8), d(10), d(22)
+	local stripW = math.max(d(120), strip.AbsoluteSize.X)
 	for i, t in ipairs(R._tabs) do
 		local active = i == R._active
-		local xw = math.max(d(22), 22)
-		local tw = math.max(d(130), d(100 + #t.name * 8 + (active and 30 or 0)))
+		local textW = tw(t.name, math.max(11, d(15)))
+		local want = padL + icon + padM + textW + padR + xw + d(8)
+		local wTextMax = math.max(d(150), stripW - d(8))
+		local w = math.min(want, wTextMax)
+		local textX = padL + icon + padM
+		local textW2 = math.max(d(24), w - textX - xw - padR - d(6))
 		local f = mk("Frame", {
 			Name = "Tab" .. i, BackgroundColor3 = active and AC or PAL.btn,
-			BackgroundTransparency = active and 0 or 0.92,
-			Size = UDim2.fromOffset(tw, TABH), BorderSizePixel = 0, LayoutOrder = i, ClipsDescendants = true,
+			BackgroundTransparency = active and 0 or 0.75,
+			Size = UDim2.fromOffset(w, TABH), BorderSizePixel = 0, LayoutOrder = i, ClipsDescendants = true,
 		}, strip)
-		rnd(f, 999)
-		local ih = mk("Frame", { BackgroundTransparency = 1, Size = UDim2.fromOffset(d(28), TABH) }, f)
-		glyph(ih, "file", 18, active and PAL.white or PAL.dim)
+		rnd(f, 14)
+		local ih = mk("Frame", { BackgroundTransparency = 1, Size = UDim2.fromOffset(icon, TABH), Position = UDim2.fromOffset(padL, 0) }, f)
+		glyph(ih, "file", icon, active and PAL.white or PAL.text)
 		mk("TextLabel", {
-			BackgroundTransparency = 1, Size = UDim2.new(1, -(d(30) + (active and xw or 0)), 1, 0),
-			Position = UDim2.fromOffset(d(26), 0), Font = FONT, Text = t.name,
-			TextColor3 = active and PAL.white or PAL.text, TextSize = math.max(11, d(16)),
-			TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
+			BackgroundTransparency = 1, Size = UDim2.fromOffset(textW2, TABH), Position = UDim2.fromOffset(textX, 0),
+			Font = FONT, Text = t.name, TextColor3 = active and PAL.white or PAL.text,
+			TextSize = math.max(11, d(15)), TextXAlignment = Enum.TextXAlignment.Left,
+			TextTruncate = Enum.TextTruncate.AtEnd,
 		}, f)
 		f.InputBegan:Connect(function(inp)
-			if touch(inp) then pcall(function() R._select(i) end) end
+			if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+				pcall(function() R._select(i) end)
+			end
 		end)
 		if active then
-			local xb = mk("Frame", { Name = "CloseTab", BackgroundTransparency = 1, Size = UDim2.fromOffset(xw, TABH), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -d(6), 0.5, 0) }, f)
-			glyph(xb, "x", 11, PAL.white)
+			local xb = mk("Frame", {
+				Name = "CloseTab", BackgroundTransparency = 1, Size = UDim2.fromOffset(xw, TABH),
+				AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -d(4), 0, 0),
+			}, f)
+			glyph(xb, "x", 13, PAL.white)
 			xb.InputBegan:Connect(function(inp)
-				if touch(inp) then pcall(function() R._close(i) end) end
+				if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+					pcall(function() R._close(i) end)
+				end
 			end)
 		end
 	end
+	R._tabRects = {}
 end
 
 R._select = function(i)
@@ -453,6 +450,7 @@ R._select = function(i)
 	box.Text = R._tabs[R._active].text or ""
 	refresh()
 	rebuild()
+	pcall(function() R._layout() end)
 end
 R._addTab = function()
 	save()
@@ -473,6 +471,7 @@ R._close = function(i)
 	end
 	refresh()
 	rebuild()
+	pcall(function() R._layout() end)
 	st("Tab closed.", false)
 end
 
@@ -482,37 +481,40 @@ local function clearPanel()
 	end
 end
 local function h1(s)
-	return mk("TextLabel", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 26), Font = FB, Text = s, TextColor3 = PAL.text, TextSize = math.max(13, d(16)), TextXAlignment = Enum.TextXAlignment.Left }, panel)
+	return mk("TextLabel", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 26), Font = FB, Text = s, TextColor3 = PAL.text, TextSize = 16, TextXAlignment = Enum.TextXAlignment.Left }, panel)
 end
 local function para(s, col)
 	return mk("TextLabel", {
 		BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, Font = FONT,
-		Text = s, TextColor3 = col or PAL.dim, TextSize = math.max(11, d(13)), TextWrapped = true,
-		TextXAlignment = Enum.TextXAlignment.Left,
+		Text = s, TextColor3 = col or PAL.dim, TextSize = 13, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left,
 	}, panel)
 end
 local function row(title, sub)
-	local r = mk("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 46) }, panel)
-	mk("TextLabel", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 22), Font = FONT, Text = title, TextColor3 = PAL.text, TextSize = math.max(11, d(13)) }, r)
-	mk("TextLabel", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 18), Position = UDim2.fromOffset(0, 22), Font = FONT, Text = sub, TextColor3 = PAL.dim, TextSize = math.max(10, d(11)) }, r)
+	local r = mk("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 44) }, panel)
+	mk("TextLabel", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 22), Font = FONT, Text = title, TextColor3 = PAL.text, TextSize = 13 }, r)
+	mk("TextLabel", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 18), Position = UDim2.fromOffset(0, 22), Font = FONT, Text = sub, TextColor3 = PAL.dim, TextSize = 11 }, r)
 	return r
 end
 local function switchRow(title, sub, get, flip)
-	local r = mk("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 52) }, panel)
-	mk("TextLabel", { BackgroundTransparency = 1, Size = UDim2.new(1, -60, 0, 22), Font = FONT, Text = title, TextColor3 = PAL.text, TextSize = math.max(11, d(13)) }, r)
-	mk("TextLabel", { BackgroundTransparency = 1, Size = UDim2.new(1, -60, 0, 18), Position = UDim2.fromOffset(0, 22), Font = FONT, Text = sub, TextColor3 = PAL.dim, TextSize = math.max(10, d(11)) }, r)
-	local sw = mk("Frame", { Name = "Switch", BackgroundColor3 = PAL.btn, BackgroundTransparency = A.btn, Size = UDim2.fromOffset(48, 28), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), BorderSizePixel = 0 }, r)
-	rnd(sw, 14)
-	local kn = mk("Frame", { BackgroundColor3 = PAL.white, Size = UDim2.fromOffset(22, 22), BorderSizePixel = 0 }, sw)
-	rnd(kn, 11)
+	local r = mk("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 50) }, panel)
+	mk("TextLabel", { BackgroundTransparency = 1, Size = UDim2.new(1, -60, 0, 22), Font = FONT, Text = title, TextColor3 = PAL.text, TextSize = 13 }, r)
+	mk("TextLabel", { BackgroundTransparency = 1, Size = UDim2.new(1, -60, 0, 18), Position = UDim2.fromOffset(0, 22), Font = FONT, Text = sub, TextColor3 = PAL.dim, TextSize = 11 }, r)
+	local sw = mk("Frame", {
+		Name = "Switch", BackgroundColor3 = PAL.btn, BackgroundTransparency = A.btn, Size = UDim2.fromOffset(44, 26),
+		AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), BorderSizePixel = 0,
+	}, r)
+	rnd(sw, 13)
+	local kn = mk("Frame", { BackgroundColor3 = PAL.white, Size = UDim2.fromOffset(20, 20), Position = UDim2.fromOffset(3, 3), BorderSizePixel = 0 }, sw)
+	rnd(kn, 10)
 	local function render()
 		local on = get()
 		sw.BackgroundColor3 = on and AC or PAL.btn
-		kn.Position = UDim2.fromOffset(on and 23 or 3, 3)
+		sw.BackgroundTransparency = on and 0 or A.btn
+		kn.Position = UDim2.fromOffset(on and 21 or 3, 3)
 	end
 	render()
 	local function hit(inp)
-		if touch(inp) then
+		if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
 			pcall(flip)
 			render()
 		end
@@ -525,8 +527,8 @@ end
 local BUILDERS = {}
 BUILDERS.home = function()
 	h1("Delta")
-	para("Version 2.748.1527, released 1 December 2026.")
-	para("Copy of the Delta window: tabbed editor, console, clipboard buttons and settings. It runs no game code.")
+	para("Version 2.748.1527.")
+	para("A copy of the Delta window: tabbed editor, console, clipboard buttons and settings. It runs no game code.")
 	para("RightShift, the top X, or the rail chevron collapses the window to the round button.")
 end
 BUILDERS.console = function()
@@ -534,7 +536,7 @@ BUILDERS.console = function()
 	if #R._logs == 0 then para("Nothing yet. Press Execute to run the code.") end
 	for i = #R._logs, math.max(1, #R._logs - 40), -1 do
 		local e = R._logs[i]
-		para(e.text, e.bad and rgb(240, 82, 82) or PAL.dim)
+		para(e.text, e.bad and BAD or PAL.dim)
 	end
 end
 BUILDERS.gamepad = function()
@@ -561,20 +563,21 @@ BUILDERS.gear = function()
 		fab.BackgroundColor3 = AC
 		for _, b in pairs(navIcons) do b.hl.BackgroundColor3 = AC end
 		rebuild()
+		pcall(function() R._layout() end)
 		st("Theme changed.", false)
 	end)
 	switchRow("UI scale", "Full size or 90 percent", function()
 		return R._scale == 1
 	end, function()
 		R._scale = (R._scale == 1) and 0.9 or 1
-		layout()
+		pcall(function() R._layout() end)
 		st("UI scale set to " .. tostring(R._scale), false)
 	end)
 end
 
 local function highlight()
 	for k, b in pairs(navIcons) do
-		b.hl.BackgroundTransparency = (R._panel == k) and 0 or 1
+		b.hl.BackgroundTransparency = (R._panel == k) and 0.15 or 1
 	end
 end
 R._showPanel = function(name)
@@ -595,7 +598,7 @@ R._showPanel = function(name)
 end
 
 local function clipboard()
-	if type(getclipboard) ~= "function" then return nil, "This executor has no getclipboard." end
+	if type(getclipboard) ~= "function" then return nil, "This executor has no getclipboard. Paste by hand." end
 	local ok, v = pcall(getclipboard)
 	if not ok or type(v) ~= "string" or v == "" then return nil, "The clipboard is empty or blocked." end
 	return v
@@ -624,10 +627,6 @@ R._clear = function()
 	st("Editor cleared.", false)
 end
 R._paste = function()
-	if type(getclipboard) ~= "function" then
-		st("This executor has no getclipboard. Paste by hand.", true)
-		return
-	end
 	local v, e = clipboard()
 	if not v then st(e, true) return end
 	box.Text = v
@@ -635,10 +634,6 @@ R._paste = function()
 	st("Pasted " .. tostring(#v) .. " characters.", false)
 end
 R._runClip = function()
-	if type(getclipboard) ~= "function" then
-		st("This executor has no getclipboard. Paste by hand.", true)
-		return
-	end
 	local v, e = clipboard()
 	if not v then st(e, true) return end
 	R._run(v, "Clipboard")
@@ -656,205 +651,332 @@ R._collapse = function(v)
 	pcall(function() if blur then blur.Enabled = not hide end end)
 end
 
-R._scale = 1
-
-local function fitBtn(b, w, h)
-	b.Size = UDim2.fromOffset(w, h)
-	local ic, lbl
-	for _, c in ipairs(b:GetChildren()) do
-		if c.Name == "Icon" then
-			ic = c
-		elseif c:IsA("TextLabel") then
-			lbl = c
-		end
-	end
-	local isz = math.floor(h * 0.58)
+-- Pills size themselves to icon + text + padding.
+local function fitPill(p, label, iconW, pad)
+	local textW = tw(label.Text or "", label.TextSize, false)
+	local h = p.Size.Y.Offset
+	local ic = p:FindFirstChild("Icon")
 	if ic then
+		local isz = math.min(h - 8, iconW)
 		ic.Size = UDim2.fromOffset(isz, isz)
-		ic.Position = UDim2.fromOffset(d(12), math.floor((h - isz) / 2))
+		ic.Position = UDim2.fromOffset(pad, math.floor((h - isz) / 2))
+		label.Position = UDim2.fromOffset(pad + isz + 6, 0)
+		label.Size = UDim2.new(1, -(pad * 2 + isz + 6), 1, 0)
 	end
-	if lbl then
-		lbl.Position = UDim2.fromOffset(d(12) + isz + d(5), 0)
-		lbl.Size = UDim2.new(1, -(d(24) + isz + d(5)), 1, 0)
-		lbl.TextSize = math.max(10, d(15))
-	end
+	p.Size = UDim2.fromOffset(pad * 2 + iconW + 6 + textW, h)
+	return p.Size.X.Offset
+end
+R._fitPills = function()
+	local pad = d(10)
+	local a = fitPill(pingPill, pingLabel, d(16), pad)
+	local b = fitPill(fpsPill, fpsLabel, d(16), pad)
+	local c = fitPill(clockPill, clockLabel, d(16), pad)
+	local k = fitPill(keyPill, keyLabel, d(16), pad)
+	return a, b, c, k
 end
 
-local function doLayout()
+local DW, DH = 1280, 591
+local SC, OFFX, OFFY = 1, 0, 0
+local TABH = 54
+local L = { wx = 0, py = 0, ph = 26, rx = 0, rw = 70, gap = 12 }
+d = function(n)
+	return math.floor(n * SC + 0.5)
+end
+
+local function addRect(name, x, y, w, h, parent)
+	R._rects[#R._rects + 1] = { name = name, x = x, y = y, w = w, h = h, parent = parent }
+end
+local function checkOverlaps(tag, silent)
+	local bad = 0
+	for i = 1, #R._rects do
+		for j = i + 1, #R._rects do
+			local a, b = R._rects[i], R._rects[j]
+			local skip = (a.parent == b.name) or (b.parent == a.name)
+			if not skip then
+				local ix = math.min(a.x + a.w, b.x + b.w) - math.max(a.x, b.x)
+				local iy = math.min(a.y + a.h, b.y + b.h) - math.max(a.y, b.y)
+				if ix > 0 and iy > 0 then
+					bad = bad + 1
+					print(string.format("[DeltaReplica] OVERLAP at %s: %s / %s by %dx%d", tag, a.name, b.name, ix, iy))
+				end
+			end
+		end
+	end
+	if bad == 0 and not silent then
+		print(string.format("[DeltaReplica] overlaps at %s: none (%d rects)", tag, #R._rects))
+	end
+	return bad
+end
+
+local function placePills()
+	local wPing, wFps, wClock, wKey = R._fitPills()
+	local gap = L.gap
+	pingPill.Position = UDim2.fromOffset(L.wx, L.py)
+	fpsPill.Position = UDim2.fromOffset(L.wx + wPing + gap, L.py)
+	local rightW = wClock + gap + wKey
+	local rightX = L.rx + L.rw - rightW
+	local leftEnd = L.wx + wPing + gap + wFps
+	local ry = L.py
+	if leftEnd + gap > rightX then
+		ry = L.py - (L.ph + d(8))
+	end
+	clockPill.Position = UDim2.fromOffset(rightX, ry)
+	keyPill.Position = UDim2.fromOffset(rightX + wClock + gap, ry)
+	L.pillRightY = ry
+end
+
+local function doLayout(vpx, vpy)
 	local cam = workspace.CurrentCamera
-	local vp = cam and cam.ViewportSize or Vector2.new(DW, DH)
+	local vp = Vector2.new(vpx or (cam and cam.ViewportSize.X) or DW, vpy or (cam and cam.ViewportSize.Y) or DH)
 	local compact = vp.X < 760
 	SC = math.min(vp.X / DW, vp.Y / DH) * (R._scale or 1)
+	if compact then SC = math.max(SC, 0.42) end
 	if SC <= 0 then SC = 1 end
 	OFFX = math.floor((vp.X - DW * SC) / 2)
 	OFFY = math.floor((vp.Y - DH * SC) / 2)
-
-	local m
-	if compact then
-		local pad = math.floor(vp.X * 0.03)
-		local ww = vp.X - pad * 2
-		local wh = math.min(math.floor(vp.Y * 0.6), 430)
-		local topH = 44
-		local bh = 44
-		m = {
-			ww = ww, wh = wh, wx = pad, wy = math.floor((vp.Y - wh) / 2 + 16),
-			topY = 30, topH = topH, xd = 40, hd = 44, gap = 8, nw = math.min(200, ww - 40 - 44 - 16 - 8),
-			py = 0, ph = 24, pingW = 108, fpsW = 84,
-			clockW = 88, keyW = 88, tabH = 42, addSz = 40,
-			gutter = 30, codeFont = 12, bh = bh, twoRows = true, clipW = ww - 26,
-			btn = { 100, 78, 80 },
-		}
-		m.py = m.wy - 62
-		m.wx2 = m.wx
-		m.row2y = m.wy - 34
-	else
-		m = {
-			ww = d(1030), wh = d(415), wx = OFFX + d(90), wy = OFFY + d(160),
-			topY = OFFY + d(14), topH = d(62), xd = d(60), hd = d(68), gap = d(8), nw = d(284),
-			py = OFFY + d(120), ph = d(26), pingW = d(189), fpsW = d(98),
-			clockW = d(92), keyW = d(94),
-			TABH = math.max(d(54), 20), addSz = d(44), gutter = math.max(d(46), 30), codeFont = math.max(10, d(15)),
-			bh = math.max(d(45), 20), twoRows = false,
-			btn = { d(146), d(115), d(128) }, clipW = d(219),
-		}
+	local function v(x, cx)
+		return compact and cx or d(x)
 	end
-	if m.TABH then TABH = m.TABH else TABH = m.tabH end
-	local wx, wy, ww, wh = m.wx, m.wy, m.ww, m.wh
-	local rw = compact and 44 or d(70)
-	local rx = compact and (wx + ww - rw - 6) or (wx + ww + d(8))
+	R._rects = {}
+
+	local rw = v(70, 40)
+	local ww = compact and (vp.X - math.floor(vp.X * 0.06) - rw - 6) or d(1030)
+	local wh = compact and math.min(math.floor(vp.Y * 0.6), 430) or d(415)
+	local wx = compact and math.floor(vp.X * 0.03) or (OFFX + d(90))
+	local wy = compact and math.floor((vp.Y - wh) / 2 + 16) or (OFFY + d(160))
+	local rx = compact and (wx + ww + 6) or (wx + ww + d(8))
+	TABH = v(54, 40)
 
 	win.Position = UDim2.fromOffset(wx, wy)
 	win.Size = UDim2.fromOffset(ww, wh)
 
-	local total = m.xd + m.gap + m.hd + m.gap + m.nw
-	top.Position = UDim2.fromOffset(math.floor((vp.X - total) / 2), m.topY)
-	top.Size = UDim2.fromOffset(total, m.topH)
+	-- Top bar
+	local topH, xd, hd, nw, tgap = v(62, 46), v(60, 44), v(68, 46), v(284, 176), v(8, 8)
+	local total = xd + tgap + hd + tgap + nw
+	local topX, topY = math.floor((vp.X - total) / 2), v(14, 16)
+	top.Position = UDim2.fromOffset(topX, topY)
+	top.Size = UDim2.fromOffset(total, topH)
 	closePill.Position = UDim2.fromOffset(0, 0)
-	closePill.Size = UDim2.fromOffset(m.xd, m.topH)
-	closeBtn.Size = UDim2.fromOffset(m.xd, m.topH)
-	homeBtn.Position = UDim2.fromOffset(m.xd + m.gap, 0)
-	homeBtn.Size = UDim2.fromOffset(m.hd, m.topH)
-	homeIcon.Size = UDim2.fromOffset(compact and 20 or d(26), compact and 20 or d(26))
-	navPill.Position = UDim2.fromOffset(m.xd + m.gap + m.hd + m.gap, 0)
-	navPill.Size = UDim2.fromOffset(m.nw, m.topH)
-	local step = math.floor(m.nw / 4)
-	local isz = math.min(step, m.topH) - (compact and 4 or d(6))
-	for i, k in ipairs(navPanels) do
-		navIcons[k].frame.Position = UDim2.fromOffset((i - 1) * step + math.floor((step - isz) / 2), math.floor((m.topH - isz) / 2))
-		navIcons[k].frame.Size = UDim2.fromOffset(isz, isz)
+	closePill.Size = UDim2.fromOffset(xd, topH)
+	closeBtn.Size = UDim2.fromOffset(xd, topH)
+	homeBtn.Position = UDim2.fromOffset(xd + tgap, 0)
+	homeBtn.Size = UDim2.fromOffset(hd, topH)
+	local hsz = v(24, 20)
+	homeIcon.Size = UDim2.fromOffset(hsz, hsz)
+	navPill.Position = UDim2.fromOffset(xd + tgap + hd + tgap, 0)
+	navPill.Size = UDim2.fromOffset(nw, topH)
+	local step = math.floor(nw / 4)
+	local isz = math.min(step, topH) - v(6, 4)
+	for i, k in ipairs(navKeys) do
+		local b = navIcons[k].frame
+		b.Position = UDim2.fromOffset((i - 1) * step + math.floor((step - isz) / 2), math.floor((topH - isz) / 2))
+		b.Size = UDim2.fromOffset(isz, isz)
+		navIcons[k].hl.Size = UDim2.fromOffset(isz, isz)
 	end
+	addRect("close", topX, topY, xd, topH)
+	addRect("home", topX + xd + tgap, topY, hd, topH)
+	addRect("nav", topX + xd + tgap + hd + tgap, topY, nw, topH)
 
+	-- Pills
+	local ph = v(26, 24)
 	leftPills.Position = UDim2.fromOffset(0, 0)
 	leftPills.Size = UDim2.fromScale(1, 1)
 	rightPills.Position = UDim2.fromOffset(0, 0)
 	rightPills.Size = UDim2.fromScale(1, 1)
-	local ps = compact and 11 or math.max(10, d(12))
-	pingPill.Position = UDim2.fromOffset(wx, m.py)
-	pingPill.Size = UDim2.fromOffset(m.pingW, m.ph)
-	fpsPill.Position = UDim2.fromOffset(wx + m.pingW + d(8), m.py)
-	fpsPill.Size = UDim2.fromOffset(m.fpsW, m.ph)
-	clockPill.Position = UDim2.fromOffset(compact and (wx + ww - m.clockW - m.keyW - d(8)) or (wx + ww - d(35) - m.clockW), compact and m.row2y or m.py)
-	clockPill.Size = UDim2.fromOffset(m.clockW, m.ph)
-	keyPill.Position = UDim2.fromOffset(compact and (wx + ww - m.keyW) or (rx + rw - m.keyW), compact and m.row2y or m.py)
-	keyPill.Size = UDim2.fromOffset(m.keyW, m.ph)
-	pingLabel.TextSize = ps
-	fpsLabel.TextSize = ps
-	keyLabel.TextSize = ps
-	clockLabel.TextSize = ps
+	local fs = v(12, 10)
+	for _, l in ipairs({ pingLabel, fpsLabel, clockLabel, keyLabel }) do
+		l.TextSize = fs
+	end
+	for _, p in ipairs({ pingPill, fpsPill, clockPill, keyPill }) do
+		p.Size = UDim2.fromOffset(p.Size.X.Offset, ph)
+	end
+	L = { wx = wx, py = wy - ph - v(6, 8), ph = ph, rx = rx, rw = rw, gap = v(12, 10) }
+	placePills()
 
-	addTab.Size = UDim2.fromOffset(m.addSz, m.addSz)
-	addTab.Position = UDim2.fromOffset(ww - m.addSz - d(12), compact and 8 or d(16))
-	strip.Position = UDim2.fromOffset(d(10), compact and 8 or d(13))
-	strip.Size = UDim2.fromOffset(ww - d(10) - (m.addSz + d(26)), TABH)
+	-- Window contents
+	local addSz = v(44, 36)
+	addTab.Size = UDim2.fromOffset(addSz, addSz)
+	addTab.Position = UDim2.fromOffset(ww - addSz - v(12, 10), v(16, 10))
+	strip.Position = UDim2.fromOffset(v(10, 8), v(13, 8))
+	strip.Size = UDim2.fromOffset(ww - v(10, 8) - addSz - v(26, 22), TABH)
 
-	GUTW = m.gutter
-	box.TextSize = m.codeFont
-	gutter.TextSize = m.codeFont
-	LH = m.codeFont + 4
-	local codeY = compact and (8 + TABH + 10) or d(84)
-	local bottomH = m.twoRows and (m.bh * 2 + d(6)) or m.bh
-	local codeH = wh - codeY - bottomH - d(34)
-	if codeH < 40 then codeH = 40 end
-	code.Position = UDim2.fromOffset(d(14), codeY)
-	code.Size = UDim2.fromOffset(ww - d(28), codeH)
-	panel.Position = UDim2.fromOffset(d(14), codeY)
-	panel.Size = UDim2.fromOffset(ww - d(28), codeH)
+	local bh = v(45, 40)
+	local gap13 = v(13, 8)
+	local bw = { v(146, 96), v(115, 74), v(128, 78) }
+	local clipW = d(24) + v(18, 16) + d(8) + tw("Execute clipboard", v(14, 12)) + d(24)
+	local twoRows = false
+	local rowW = bw[1] + gap13 + bw[2] + gap13 + bw[3]
+	if rowW + gap13 + clipW > ww - v(26, 20) - v(30, 10) then
+		twoRows = true
+	end
+	local bottomH = twoRows and (bh * 2 + v(8, 6)) or bh
+	local bottomY = wh - v(12, 10) - bottomH
+	bottom.Position = UDim2.fromOffset(v(13, 10), bottomY)
+	bottom.Size = UDim2.fromOffset(ww - v(26, 20), bottomH)
+	R._bottomH = bottomH
+
+	local function fitBtn(b, ic, lbl, w, h, x, y)
+		b.Size = UDim2.fromOffset(w, h)
+		b.Position = UDim2.fromOffset(x, y)
+		lbl.TextSize = v(14, 12)
+		local isz = v(18, 16)
+		local textW = math.min(tw(lbl.Text, lbl.TextSize), w - (isz + d(8) + d(20)))
+		local contentW = isz + d(8) + textW
+		local x0 = math.max(d(8), math.floor((w - contentW) / 2))
+		ic.Position = UDim2.fromOffset(x0, math.floor((h - isz) / 2))
+		ic.Size = UDim2.fromOffset(isz, isz)
+		lbl.Position = UDim2.fromOffset(x0 + isz + d(8), 0)
+		lbl.Size = UDim2.fromOffset(math.max(d(10), w - (x0 + isz + d(8)) - d(8)), h)
+	end
+	fitBtn(execBtn, execIc, execLbl, bw[1], bh, 0, 0)
+	fitBtn(clearBtn, clearIc, clearLbl, bw[2], bh, bw[1] + gap13, 0)
+	fitBtn(pasteBtn, pasteIc, pasteLbl, bw[3], bh, bw[1] + bw[2] + gap13 * 2, 0)
+	if twoRows then
+		fitBtn(clipBtn, clipIc, clipLbl, clipW, bh, bottom.Size.X.Offset - clipW, bh + v(8, 6))
+	else
+		fitBtn(clipBtn, clipIc, clipLbl, clipW, bh, bottom.Size.X.Offset - v(30, 10) - clipW, 0)
+	end
+
+	local statusH = v(18, 16)
+	local statusY = bottomY - v(8, 6) - statusH
+	status.Position = UDim2.fromOffset(v(13, 10), statusY)
+	status.Size = UDim2.fromOffset(ww - v(26, 20), statusH)
+	status.TextSize = v(12, 10)
+
+	GUTW = math.max(v(46, 32), 22)
+	TABF = v(15, 11)
+	LH = TABF + 4
+	local codeY = v(84, 56)
+	local codeH = math.max(v(60, 50), statusY - v(8, 6) - codeY)
+	code.Position = UDim2.fromOffset(v(14, 10), codeY)
+	code.Size = UDim2.fromOffset(ww - v(28, 20), codeH)
+	panel.Position = code.Position
+	panel.Size = code.Size
+	body.Size = UDim2.new(1, 0, 0, 0)
+	gutter.Position = UDim2.fromOffset(v(14, 8), 0)
 	gutter.Size = UDim2.fromOffset(GUTW, 0)
-	gutter.Position = UDim2.fromOffset(d(4), 0)
-	box.Position = UDim2.fromOffset(GUTW + d(8), 0)
+	box.Position = UDim2.fromOffset(v(14, 8) + GUTW + d(12), 0)
+	box.TextSize = TABF
 	refresh()
 
-	status.Position = UDim2.fromOffset(d(14), wh - bottomH - d(30))
-	status.Size = UDim2.fromOffset(ww - d(28), d(16))
-	status.TextSize = compact and 10 or math.max(10, d(12))
-
-	bottom.Position = UDim2.fromOffset(d(13), wh - d(12) - bottomH)
-	bottom.Size = UDim2.fromOffset(ww - d(26), bottomH)
-	fitBtn(execBtn, m.btn[1], m.bh)
-	fitBtn(clearBtn, m.btn[2], m.bh)
-	clearBtn.Position = UDim2.fromOffset(m.btn[1] + d(13), 0)
-	fitBtn(pasteBtn, m.btn[3], m.bh)
-	pasteBtn.Position = UDim2.fromOffset(m.btn[1] + m.btn[2] + d(26), 0)
-	fitBtn(clipBtn, m.clipW, m.bh)
-	if m.twoRows then
-		clipBtn.Position = UDim2.fromOffset(0, m.bh + d(6))
-	else
-		clipBtn.Position = UDim2.fromOffset((ww - d(26)) - d(30) - m.clipW, 0)
-	end
-	clipBtn.BackgroundTransparency = A.btnDark
-
+	-- Rail
+	local chevSz = v(44, 36)
 	rail.Position = UDim2.fromOffset(rx, wy)
 	rail.Size = UDim2.fromOffset(rw, wh)
-	railAdd.frame.Position = UDim2.fromOffset(math.floor((rw - m.addSz) / 2), d(14))
-	railAdd.frame.Size = UDim2.fromOffset(m.addSz, m.addSz)
-	railChev.frame.Position = UDim2.fromOffset(math.floor((rw - m.addSz) / 2), math.floor(wh / 2 - m.addSz / 2))
-	railChev.frame.Size = UDim2.fromOffset(m.addSz, m.addSz)
+	railAdd.Size = UDim2.fromOffset(chevSz, chevSz)
+	railAdd.Position = UDim2.fromOffset(math.floor((rw - chevSz) / 2), v(10, 10))
+	railChev.Size = UDim2.fromOffset(chevSz, chevSz)
+	railChev.Position = UDim2.fromOffset(math.floor((rw - chevSz) / 2), math.floor(wh / 2 - chevSz / 2))
 
-	local fs = compact and 52 or d(56)
-	fab.Size = UDim2.fromOffset(fs, fs)
-	fab.Position = UDim2.fromOffset(OFFX + d(18), math.min(vp.Y - fs - 14, OFFY + DH * SC - d(84)))
+	local fabSz = v(56, 50)
+	fab.Size = UDim2.fromOffset(fabSz, fabSz)
+	fab.Position = UDim2.fromOffset(OFFX + d(18), math.min(vp.Y - fabSz - 12, OFFY + DH * SC - d(84)))
 
 	rebuild()
 
-	R._bounds = { x = wx, y = wy, w = ww, h = wh, railX = rx, railW = rw, tabH = TABH, btnH = m.bh, compact = compact }
-	print(string.format("[DeltaReplica] viewport %dx%d -> window %dx%d at %d,%d | rail %dx%d at %d | tab h=%d | buttons h=%d",
-		math.floor(vp.X), math.floor(vp.Y), ww, wh, wx, wy, rw, wh, rx, TABH, m.bh))
+	-- Rect table for the overlap check (stage pixels).
+	local pw, pf = pingPill.Size.X.Offset, fpsPill.Size.X.Offset
+	local pc, pkk = clockPill.Size.X.Offset, keyPill.Size.X.Offset
+	addRect("ping", pingPill.Position.X.Offset, L.py, pw, ph)
+	addRect("fps", fpsPill.Position.X.Offset, L.py, pf, ph)
+	addRect("clock", clockPill.Position.X.Offset, L.pillRightY, pc, ph)
+	addRect("key", keyPill.Position.X.Offset, L.pillRightY, pkk, ph)
+	addRect("win", wx, wy, ww, wh)
+	addRect("addTab", wx + addTab.Position.X.Offset, wy + addTab.Position.Y.Offset, addSz, addSz, "win")
+	addRect("tabs", wx + strip.Position.X.Offset, wy + strip.Position.Y.Offset, strip.Size.X.Offset, TABH, "win")
+	addRect("editor", wx + code.Position.X.Offset, wy + code.Position.Y.Offset, code.Size.X.Offset, codeH, "win")
+	addRect("console", wx + status.Position.X.Offset, wy + statusY, ww - v(26, 20), statusH, "win")
+	addRect("exec", wx + v(13, 10), wy + bottomY, bw[1], bh, "win")
+	addRect("clear", wx + v(13, 10) + bw[1] + gap13, wy + bottomY, bw[2], bh, "win")
+	addRect("paste", wx + v(13, 10) + bw[1] + bw[2] + gap13 * 2, wy + bottomY, bw[3], bh, "win")
+	local clipX = wx + v(13, 10) + clipBtn.Position.X.Offset
+	local clipY = wy + bottomY + clipBtn.Position.Y.Offset
+	addRect("clip", clipX, clipY, clipW, bh, "win")
+	addRect("rail", rx, wy, rw, wh)
+	addRect("railAdd", rx + railAdd.Position.X.Offset, wy + railAdd.Position.Y.Offset, chevSz, chevSz, "rail")
+	addRect("railChev", rx + railChev.Position.X.Offset, wy + railChev.Position.Y.Offset, chevSz, chevSz, "rail")
+
+	local tag = string.format("%dx%d", math.floor(vp.X), math.floor(vp.Y))
+	R._bounds = { x = wx, y = wy, w = ww, h = wh, railX = rx, railW = rw, tabH = TABH, btnH = bh, compact = compact }
+	print(string.format("[DeltaReplica] %s -> window %dx%d at %d,%d | rail %dx%d at %d | tab h=%d | buttons h=%d",
+		tag, ww, wh, wx, wy, rw, wh, rx, TABH, bh))
+	checkOverlaps(tag, vpx ~= nil)
+	return tag
 end
 
-layout = doLayout
-
-pcall(function()
-	table.insert(R._conns, workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
-		pcall(doLayout)
-	end))
-end)
-box:GetPropertyChangedSignal("Text"):Connect(function()
-	pcall(refresh)
-end)
-addTab.InputBegan:Connect(function(inp)
-	if touch(inp) then pcall(function() R._addTab() end) end
-end)
-closeBtn.InputBegan:Connect(function(inp)
-	if touch(inp) then pcall(function() R._collapse(true) end) end
-end)
-homeBtn.InputBegan:Connect(function(inp)
-	if touch(inp) then pcall(function() R._showPanel("home") end) end
-end)
-fab.InputBegan:Connect(function(inp)
-	if touch(inp) then pcall(function() R._collapse(false) end) end
-end)
+R._layout = function()
+	return doLayout()
+end
+R._layoutAt = function(w, h)
+	return doLayout(w, h)
+end
+R._placePills = function()
+	placePills()
+	local function setr(name, x, y, w, h)
+		for _, r in ipairs(R._rects) do
+			if r.name == name then
+				r.x, r.y, r.w, r.h = x, y, w, h
+			end
+		end
+	end
+	setr("ping", pingPill.Position.X.Offset, pingPill.Position.Y.Offset, pingPill.Size.X.Offset, L.ph)
+	setr("fps", fpsPill.Position.X.Offset, fpsPill.Position.Y.Offset, fpsPill.Size.X.Offset, L.ph)
+	setr("clock", clockPill.Position.X.Offset, clockPill.Position.Y.Offset, clockPill.Size.X.Offset, L.ph)
+	setr("key", keyPill.Position.X.Offset, keyPill.Position.Y.Offset, keyPill.Size.X.Offset, L.ph)
+	return checkOverlaps("live", true)
+end
+R._check = function(tag)
+	return checkOverlaps(tag or "live", false)
+end
 
 R._panel = nil
 R._destroyed = false
 R._ui = { gui = gui, win = win, box = box, gutter = gutter, strip = strip, addTab = addTab, status = status, fab = fab, rail = rail, home = homeBtn, nav = navIcons }
+
+local function tapped(inp)
+	return inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch
+end
+addTab.InputBegan:Connect(function(inp)
+	if tapped(inp) then pcall(function() R._addTab() end) end
+end)
+closeBtn.InputBegan:Connect(function(inp)
+	if tapped(inp) then pcall(function() R._collapse(true) end) end
+end)
+homeBtn.InputBegan:Connect(function(inp)
+	if tapped(inp) then pcall(function() R._showPanel("home") end) end
+end)
+fab.InputBegan:Connect(function(inp)
+	if tapped(inp) then pcall(function() R._collapse(false) end) end
+end)
+box:GetPropertyChangedSignal("Text"):Connect(function()
+	pcall(refresh)
+end)
+pcall(function()
+	table.insert(R._conns, workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
+		pcall(function() R._layout() end)
+	end))
+end)
+pcall(function()
+	table.insert(R._conns, UIS.InputBegan:Connect(function(inp, busy)
+		if busy then return end
+		if inp.KeyCode == Enum.KeyCode.RightShift then
+			pcall(function() R._collapse(not R._collapsed) end)
+		end
+	end))
+end)
+
 doLayout()
 
 pcall(function()
 	task.spawn(function()
 		while not R._destroyed do
 			pcall(function()
-				local ok, s = pcall(function() return os.date("%I:%M %p") end)
-				if ok and type(s) == "string" then clockLabel.Text = s end
+				local s = os.date("%I:%M %p")
+				s = s:gsub("^0", "")
+				if clockLabel.Text ~= s then
+					clockLabel.Text = s
+					R._placePills()
+				end
 			end)
 			task.wait(1)
 		end
@@ -867,28 +989,44 @@ pcall(function()
 			frames = frames + 1
 			acc = acc + dt
 		end)
+		table.insert(R._conns, conn)
 		while not R._destroyed do
 			if acc >= 0.5 then
-				pcall(function() fpsLabel.Text = string.format("%d FPS", math.floor(frames / acc + 0.5)) end)
+				pcall(function()
+					fpsLabel.Text = string.format("%d FPS", math.floor(frames / acc + 0.5))
+					R._placePills()
+				end)
 				frames, acc = 0, 0
 			end
 			pcall(function()
 				local stats = game:GetService("Stats")
-				local item = stats.Network and stats.Network.ServerStatsItem and stats.Network.ServerStatsItem["Data Ping"]
-				if item then pingLabel.Text = string.format("%.15f ms", item:GetValue()) end
+				local net = stats and stats.Network
+				local holder = net and net.ServerStatsItem
+				local item = holder and holder["Data Ping"]
+				if item then
+					local v = item:GetValue()
+					pingLabel.Text = string.format("%.15f ms", v)
+					R._placePills()
+				end
 			end)
 			task.wait(0.5)
 		end
 		pcall(function() conn:Disconnect() end)
 	end)
 end)
-local keyConn = UIS.InputBegan:Connect(function(inp, busy)
-	if busy then return end
-	if inp.KeyCode == Enum.KeyCode.RightShift then
-		pcall(function() R._collapse(not R._collapsed) end)
-	end
+
+R._checkAt = function(w, h)
+	return doLayout(w, h)
+end
+
+pcall(function()
+	print("[DeltaReplica] reference checks")
+	R._layoutAt(1280, 591)
+	R._layoutAt(1920, 1080)
+	R._layoutAt(1024, 768)
+	R._layoutAt(375, 667)
+	R._layout()
 end)
-table.insert(R._conns, keyConn)
 
 function R:Destroy()
 	if self._destroyed then return end
@@ -900,7 +1038,6 @@ function R:Destroy()
 	pcall(function() gui:Destroy() end)
 	pcall(function() if blur then blur:Destroy() end end)
 	if ENV.DeltaReplica == self then ENV.DeltaReplica = nil end
-	if layout == doLayout then layout = nil end
 end
 
 return R

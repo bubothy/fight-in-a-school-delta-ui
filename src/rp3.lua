@@ -1,4 +1,5 @@
 
+local d
 local LH, GUTW, TABF = 19, 46, 15
 local AC = PAL.blue
 local BAD = rgb(240, 82, 82)

@@ -3,7 +3,7 @@ local DW, DH = 1280, 591
 local SC, OFFX, OFFY = 1, 0, 0
 local TABH = 54
 local L = { wx = 0, py = 0, ph = 26, rx = 0, rw = 70, gap = 12 }
-local function d(n)
+d = function(n)
 	return math.floor(n * SC + 0.5)
 end
 
@@ -33,10 +33,7 @@ local function checkOverlaps(tag, silent)
 end
 
 local function placePills()
-	local pad = d(10)
-	local wPing = R._fitPills()
-	local wFps, wClock, wKey = select(2, R._fitPills())
-	wFps, wClock, wKey = wFps or 0, wClock or 0, wKey or 0
+	local wPing, wFps, wClock, wKey = R._fitPills()
 	local gap = L.gap
 	pingPill.Position = UDim2.fromOffset(L.wx, L.py)
 	fpsPill.Position = UDim2.fromOffset(L.wx + wPing + gap, L.py)
@@ -99,7 +96,6 @@ local function doLayout(vpx, vpy)
 		b.Position = UDim2.fromOffset((i - 1) * step + math.floor((step - isz) / 2), math.floor((topH - isz) / 2))
 		b.Size = UDim2.fromOffset(isz, isz)
 		navIcons[k].hl.Size = UDim2.fromOffset(isz, isz)
-	rnd(navIcons[k].hl, 999)
 	end
 	addRect("close", topX, topY, xd, topH)
 	addRect("home", topX + xd + tgap, topY, hd, topH)
@@ -237,4 +233,22 @@ R._layout = function()
 end
 R._layoutAt = function(w, h)
 	return doLayout(w, h)
+end
+R._placePills = function()
+	placePills()
+	local function setr(name, x, y, w, h)
+		for _, r in ipairs(R._rects) do
+			if r.name == name then
+				r.x, r.y, r.w, r.h = x, y, w, h
+			end
+		end
+	end
+	setr("ping", pingPill.Position.X.Offset, pingPill.Position.Y.Offset, pingPill.Size.X.Offset, L.ph)
+	setr("fps", fpsPill.Position.X.Offset, fpsPill.Position.Y.Offset, fpsPill.Size.X.Offset, L.ph)
+	setr("clock", clockPill.Position.X.Offset, clockPill.Position.Y.Offset, clockPill.Size.X.Offset, L.ph)
+	setr("key", keyPill.Position.X.Offset, keyPill.Position.Y.Offset, keyPill.Size.X.Offset, L.ph)
+	return checkOverlaps("live", true)
+end
+R._check = function(tag)
+	return checkOverlaps(tag or "live", false)
 end
